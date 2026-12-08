@@ -51,7 +51,7 @@ export class MatchRoom {
     this.code = code;
     this.mode = mode;
     this.modeConfig = modeConfig;
-    this.theme = theme || null;
+    this.theme = mode === 'solo' ? null : theme || null;
     this.totalRounds = Math.max(1, Number(totalRounds) || modeConfig.defaultRounds);
     this.hostId = hostId;
     this.isPrivate = Boolean(isPrivate || modeConfig.isSolo);
@@ -171,7 +171,7 @@ export class MatchRoom {
   }
 
   _recomputeExcludedCategories() {
-    if (this.theme) {
+    if (this.mode === 'solo' || this.theme) {
       this.excludedCategories = [];
       return;
     }
@@ -201,7 +201,7 @@ export class MatchRoom {
   }
 
   _getPlayerBanScoreFactor(playerId) {
-    if (this.theme) return 1;
+    if (this.mode === 'solo' || this.theme) return 1;
     const bannedCount = (this.playerBans.get(playerId) || []).length;
     if (bannedCount <= 0) return 1;
     const totalCategories = Math.max(
@@ -1356,7 +1356,7 @@ export class MatchRoom {
           decisiveChoice: self.decisiveChoice,
           hasAnswered: isQuestionPhase ? rs.answers.has(self.id) : false,
           isActiveThisRound: isQuestionPhase ? rs.activePlayerIds.has(self.id) : !self.eliminated,
-          bannedCategories: this.theme ? [] : [...(this.playerBans.get(self.id) || [])],
+          bannedCategories: this.mode === 'solo' || this.theme ? [] : [...(this.playerBans.get(self.id) || [])],
           banScoreFactor: this._getPlayerBanScoreFactor(self.id),
           roundEffects,
         }

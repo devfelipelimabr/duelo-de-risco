@@ -322,23 +322,20 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function startSolo(
-    player,
-    { theme = null, totalRounds = null, excludedCategories = [], timers = {} } = {}
-  ) {
+  function startSolo(player, { totalRounds = null, timers = {} } = {}) {
     removeFromAllQueues(player.id);
     cleanupPlayerPreviousRoom(player.id);
 
     const room = instantiateRoom({
       mode: 'solo',
-      theme: theme || null,
+      theme: null,
       totalRounds,
       hostId: player.id,
       isPrivate: true,
       timers,
     });
 
-    const addRes = room.addPlayer(player, { excludedCategories });
+    const addRes = room.addPlayer(player, { excludedCategories: [] });
     if (!addRes.ok) {
       room.destroy();
       rooms.delete(room.id);

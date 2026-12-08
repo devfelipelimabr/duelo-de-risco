@@ -450,8 +450,8 @@ function renderBanChips() {
   if (!els.banCategoriesPicker || !els.banCategoriesChips) return;
 
   const isThemed = state.selectedMode === 'themed';
-  const isSoloSingleTheme = state.selectedMode === 'solo' && Boolean(state.selectedTheme);
-  const shouldHide = isThemed || isSoloSingleTheme;
+  const isSolo = state.selectedMode === 'solo';
+  const shouldHide = isThemed || isSolo;
   els.banCategoriesPicker.classList.toggle('hidden', shouldHide);
 
   const categoryNames = state.categories
@@ -509,8 +509,7 @@ function renderBanChips() {
 }
 
 function getActiveExcludedCategories() {
-  if (state.selectedMode === 'themed') return [];
-  if (state.selectedMode === 'solo' && state.selectedTheme) return [];
+  if (state.selectedMode === 'themed' || state.selectedMode === 'solo') return [];
   return [...state.bannedCategories];
 }
 
@@ -518,9 +517,9 @@ function updateLobbyModeUI() {
   const isSolo = state.selectedMode === 'solo';
   const isThemed = state.selectedMode === 'themed';
 
-  els.themePicker.classList.toggle('hidden', !isThemed && !isSolo);
+  els.themePicker.classList.toggle('hidden', !isThemed);
   if (els.themePickerLabel) {
-    els.themePickerLabel.textContent = isSolo ? 'Categoria (Opcional):' : 'Categoria Temática:';
+    els.themePickerLabel.textContent = 'Categoria Temática:';
   }
   els.btnStartSolo.classList.toggle('hidden', !isSolo);
   els.btnQueue.classList.toggle('hidden', isSolo);
@@ -1854,15 +1853,11 @@ function bindEvents() {
     });
   }
 
-  // Start Solo Match
+  // Start Solo Match (all categories mandatory)
   els.btnStartSolo.addEventListener('click', () => {
     if (!ensureAuthenticated()) return;
     sound.click();
-    wsSend({
-      type: 'start_solo',
-      theme: state.selectedTheme || null,
-      excludedCategories: getActiveExcludedCategories(),
-    });
+    wsSend({ type: 'start_solo' });
   });
 
   // Queue
@@ -2081,19 +2076,11 @@ function bindEvents() {
     });
   });
 
-  // Post Match: Play Solo Again
+  // Post Match: Play Solo Again (all categories mandatory)
   els.btnPlaySoloAgain.addEventListener('click', () => {
     if (!ensureAuthenticated()) return;
     sound.click();
-    const theme =
-      state.roomState?.theme ||
-      (state.selectedMode === 'solo' ? state.selectedTheme : null) ||
-      null;
-    wsSend({
-      type: 'start_solo',
-      theme,
-      excludedCategories: theme ? [] : [...state.bannedCategories],
-    });
+    wsSend({ type: 'start_solo' });
   });
 
   // Post Match Back to Lobby
