@@ -2187,6 +2187,7 @@ body {
 .btn,
 .option-btn,
 .ability-btn,
+.ability-cast-btn,
 .mode-card,
 .lb-tab,
 .icon-btn,
@@ -2489,20 +2490,55 @@ body {
   .arena-abilities {
     display: grid !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 6px;
+    gap: 8px;
   }
 
-  .ability-btn {
-    padding: 8px 6px;
-    min-height: 54px;
+  .ability-btn,
+  .ability-cast-btn {
+    padding: 9px 6px;
+    min-height: 76px;
+    min-width: 0;
+    width: 100%;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     text-align: center;
-    gap: 4px;
+    gap: 5px;
+    overflow: hidden;
   }
 
-  .ability-btn-name {
+  .ability-cast-left {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    text-align: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ability-cast-left > div {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ability-btn-name,
+  .ability-cast-name {
     font-size: 0.74rem;
     line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ability-cast-type {
+    display: none;
+  }
+
+  .ability-cast-btn > .tag {
+    font-size: 0.62rem;
+    padding: 2px 8px;
+    line-height: 1.2;
   }
 
   .ability-btn-tag {
