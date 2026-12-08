@@ -365,9 +365,12 @@
             <span>Selecionadas: <strong id="prep-selected-count">0</strong> / 3</span>
             <div id="prep-ready-list" class="prep-ready-list"></div>
           </div>
-          <button id="btn-confirm-loadout" class="btn btn-gold btn-lg" type="button" disabled>
-            Confirmar Build (0/3)
-          </button>
+          <div class="prep-footer-actions">
+            <button id="btn-prep-leave" class="btn btn-ghost" type="button">← Sair</button>
+            <button id="btn-confirm-loadout" class="btn btn-gold btn-lg" type="button" disabled>
+              Confirmar Build (0/3)
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -394,9 +397,9 @@
               <span id="hud-my-score" class="my-score-value">R$ 0</span>
             </div>
             <div id="hud-timer-text" class="hud-timer-text">18s</div>
-            <div class="arena-mobile-controls">
-              <button id="btn-arena-mute" class="icon-btn arena-util-btn" type="button" aria-label="Alternar som" title="Alternar som">🔊</button>
-              <button id="btn-arena-leave" class="icon-btn arena-util-btn arena-leave-btn" type="button" aria-label="Sair da partida" title="Sair da partida">✕</button>
+            <div class="arena-hud-controls">
+              <button id="btn-arena-mute" class="icon-btn arena-util-btn arena-mute-mobile" type="button" aria-label="Alternar som" title="Alternar som">🔊</button>
+              <button id="btn-arena-leave" class="icon-btn arena-util-btn arena-leave-btn" type="button" aria-label="Sair da partida com segurança" title="Sair da partida">✕</button>
             </div>
           </div>
         </div>
@@ -608,6 +611,25 @@
       <div class="tutorial-footer">
         <button id="btn-tutorial-prev" class="btn btn-ghost" type="button">← Anterior</button>
         <button id="btn-tutorial-next" class="btn btn-gold" type="button">Próximo →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SAFE EXIT CONFIRMATION MODAL ==================== -->
+  <div id="modal-safe-exit" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="safe-exit-title">
+    <div class="glass-card modal-card safe-exit-card">
+      <div class="safe-exit-icon" aria-hidden="true">🛡️</div>
+      <h2 id="safe-exit-title" class="safe-exit-title">Sair da Partida?</h2>
+      <p id="safe-exit-desc" class="safe-exit-desc">
+        Confirme se deseja encerrar sua participação e voltar ao lobby com segurança.
+      </p>
+      <div class="safe-exit-actions">
+        <button id="btn-safe-exit-cancel" class="btn btn-ghost btn-lg" type="button">
+          Continuar Jogando
+        </button>
+        <button id="btn-safe-exit-confirm" class="btn btn-gold btn-lg" type="button">
+          Confirmar Saída
+        </button>
       </div>
     </div>
   </div>

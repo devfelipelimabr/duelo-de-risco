@@ -121,6 +121,12 @@ const els = {
   btnMute: $('btn-mute'),
   btnArenaMute: $('btn-arena-mute'),
   btnArenaLeave: $('btn-arena-leave'),
+  btnPrepLeave: $('btn-prep-leave'),
+  modalSafeExit: $('modal-safe-exit'),
+  safeExitTitle: $('safe-exit-title'),
+  safeExitDesc: $('safe-exit-desc'),
+  btnSafeExitConfirm: $('btn-safe-exit-confirm'),
+  btnSafeExitCancel: $('btn-safe-exit-cancel'),
   mobileModeSummary: $('mobile-mode-summary'),
   decisiveDesc: $('decisive-desc'),
   decisiveRiskTitle: $('decisive-risk-title'),
@@ -1554,17 +1560,109 @@ function bindEvents() {
     });
   }
 
+  function closeSafeExitModal() {
+    els.modalSafeExit?.classList.add('hidden');
+  }
+
+  function openSafeExitModal() {
+    const room = state.roomState;
+    if (!room || !room.roomId || !els.modalSafeExit) return;
+    const isSolo = room.mode === 'solo';
+    const me = getMeFromRoom(room);
+    const score = Number(me?.score ?? 0);
+
+    if (isSolo && score > 0 && (room.phase === 'question' || room.phase === 'round_result' || room.phase === 'decisive_choice')) {
+      els.safeExitTitle.textContent = 'Saída Segura — Garantir Prêmio?';
+      els.safeExitDesc.innerHTML = `Você acumulou <strong>${formatMoney(score)}</strong> nesta partida Solo. Ao sair agora, seu prêmio será <strong>garantido e registrado</strong> no seu histórico e Top 5!`;
+      els.btnSafeExitConfirm.textContent = `🛡️ Garantir ${formatMoney(score)} e Sair`;
+    } else if (isSolo) {
+      els.safeExitTitle.textContent = 'Sair do Modo Solo?';
+      els.safeExitDesc.textContent = 'Você ainda não acumulou pontos nesta rodada. Pode voltar ao lobby agora sem penalidade.';
+      els.btnSafeExitConfirm.textContent = 'Sair para o Lobby';
+    } else {
+      els.safeExitTitle.textContent = 'Sair da Partida PvP?';
+      els.safeExitDesc.textContent = 'Ao sair de uma partida em andamento, sua participação será encerrada com segurança para que os demais jogadores continuem sem espera.';
+      els.btnSafeExitConfirm.textContent = 'Confirmar Saída';
+    }
+
+    els.modalSafeExit.classList.remove('hidden');
+  }
+
   if (els.btnArenaLeave) {
     els.btnArenaLeave.addEventListener('click', () => {
-      if (!state.roomState?.roomId) return;
-      const confirmed = window.confirm('Deseja sair da partida atual e voltar ao lobby?');
-      if (!confirmed) return;
       sound.click();
-      wsSend({ type: 'leave_room', roomId: state.roomState.roomId });
-      state.roomState = null;
-      showScreen('lobby');
+      openSafeExitModal();
     });
   }
+
+  if (els.btnPrepLeave) {
+    els.btnPrepLeave.addEventListener('click', () => {
+      sound.click();
+      openSafeExitModal();
+    });
+  }
+
+  if (els.btnSafeExitCancel) {
+    els.btnSafeExitCancel.addEventListener('click', () => {
+      sound.click();
+      closeSafeExitModal();
+    });
+  }
+
+  if (els.modalSafeExit) {
+    els.modalSafeExit.addEventListener('click', (e) => {
+      if (e.target === els.modalSafeExit) {
+        closeSafeExitModal();
+      }
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && els.modalSafeExit && !els.modalSafeExit.classList.contains('hidden')) {
+      closeSafeExitModal();
+    }
+  });
+
+  if (els.btnSafeExitConfirm) {
+    els.btnSafeExitConfirm.addEventListener('click', () => {
+      const room = state.roomState;
+      closeSafeExitModal();
+      if (!room?.roomId) return;
+      sound.click();
+
+      const isSolo = room.mode === 'solo';
+      const me = getMeFromRoom(room);
+      const score = Number(me?.score ?? 0);
+
+      if (isSolo && score > 0 && (room.phase === 'question' || room.phase === 'round_result')) {
+        // Cash out safely and display final prize summary
+        wsSend({ type: 'stop_solo', roomId: room.roomId });
+        showToast(`Prêmio de ${formatMoney(score)} garantido com segurança!`, 'success');
+        return;
+      }
+
+      wsSend({ type: 'leave_room', roomId: room.roomId });
+      state.roomState = null;
+      els.overlayRoundResult?.classList.add('hidden');
+      els.modalDecisive?.classList.add('hidden');
+      showScreen('lobby');
+      refreshLeaderboard();
+      refreshPublicRooms();
+      showToast(
+        isSolo && score > 0
+          ? `Saída segura concluída! Prêmio de ${formatMoney(score)} registrado.`
+          : 'Você saiu da partida com segurança.',
+        'info'
+      );
+    });
+  }
+
+  window.addEventListener('beforeunload', (e) => {
+    if (document.body.classList.contains('in-match') && state.roomState && state.roomState.phase !== 'finished') {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
 
   if (els.btnMusic) {
     els.btnMusic.addEventListener('click', () => {

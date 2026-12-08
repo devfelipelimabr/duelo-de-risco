@@ -1419,3 +1419,95 @@ test('Top 5 Highest Scores: records and retains strictly the top 5 scores per pl
     await appServer.stop();
   }
 });
+
+// ============================================================================
+// 11. Safe Exit (Saída Segura) in Solo & PvP E2E
+// ============================================================================
+test('Safe Exit: preserves accumulated score & Top 5 in Solo and finishes cleanly without stall in PvP', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: { ...FAST_TIMERS, roundTimeMs: 4000, roundResultMs: 60 },
+  });
+  const { wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await c1.connect();
+    await c2.connect();
+
+    c1.send({ type: 'auth', username: 'SafeExitSolo' });
+    const a1 = await c1.waitFor((m) => m.type === 'auth_ok');
+    c2.send({ type: 'auth', username: 'SafeExitRival' });
+    const a2 = await c2.waitFor((m) => m.type === 'auth_ok');
+
+    // A) Solo Safe Exit via leave_room after earning points in Round 1 -> saves score & Top 5
+    let cursor = c1.messages.length;
+    c1.send({ type: 'start_solo' });
+    const r1 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 1,
+      cursor,
+      3000,
+      'safe exit solo r1'
+    );
+    const soloRoomId = r1.state.roomId;
+    const soloRoom = appServer.roomManager.getRoom(soloRoomId);
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'submit_answer', roomId: soloRoomId, optionIndex: soloRoom.roundState.question.correctIndex });
+    const r2 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'safe exit solo r2'
+    );
+    const earnedScore = r2.state.me.score;
+    assert.ok(earnedScore >= 1000);
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'leave_room', roomId: soloRoomId });
+    await c1.waitForNext((m) => m.type === 'left_room' && m.roomId === soloRoomId, cursor, 2000, 'left solo room');
+
+    // Room must be cleaned up and score must be saved in player_top_scores
+    assert.equal(appServer.roomManager.getRoom(soloRoomId), null);
+    const topScores = appServer.repository.getPlayerTopScores(a1.player.id, 5);
+    assert.equal(topScores.length, 1);
+    assert.equal(topScores[0].score, earnedScore);
+
+    // B) PvP 1v1 Safe Exit mid-question -> immediately finishes match awarding win to remaining player
+    cursor = c1.messages.length;
+    c1.send({ type: 'create_room', mode: 'duel_1v1' });
+    const lobby1 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'lobby',
+      cursor,
+      3000,
+      'pvp safe exit lobby'
+    );
+    const pvpRoomId = lobby1.state.roomId;
+    const pvpCode = lobby1.state.code;
+
+    c2.send({ type: 'join_room', code: pvpCode });
+    await c2.waitFor((m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.players.length === 2);
+
+    cursor = c2.messages.length;
+    c1.send({ type: 'start_match', roomId: pvpRoomId });
+    await c2.waitForNext((m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'prep', cursor, 3000, 'pvp prep');
+
+    // Player 1 safely exits during prep -> match finishes cleanly, Player 2 wins without waiting
+    cursor = c2.messages.length;
+    c1.send({ type: 'leave_room', roomId: pvpRoomId });
+    const fin2 = await c2.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'finished',
+      cursor,
+      3000,
+      'pvp finished after rival safe exit'
+    );
+    assert.equal(fin2.state.finalSummary.winnerId, a2.player.id);
+  } finally {
+    await c1.close();
+    await c2.close();
+    await appServer.stop();
+  }
+});

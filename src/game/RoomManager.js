@@ -382,11 +382,8 @@ export function createRoomManager(repository, options = {}) {
         if (playerRoomMap.get(playerId) === roomId) {
           playerRoomMap.delete(playerId);
         }
-        if (
-          room.mode === 'solo' ||
-          (room.phase === 'lobby' &&
-            (room.players.size === 0 || [...room.players.values()].every((p) => p.isBot)))
-        ) {
+        const noConnectedHumans = [...room.players.values()].every((p) => p.isBot || !p.connected);
+        if (room.mode === 'solo' || noConnectedHumans) {
           room.destroy();
           rooms.delete(room.id);
           codeToRoomId.delete(room.code);

@@ -231,9 +231,75 @@ export class MatchRoom {
       return { ok: true, removed: true };
     }
 
+    if (this.phase === 'finished') {
+      player.connected = false;
+      return { ok: true, removed: false };
+    }
+
+    // Safe exit in Solo mode: preserve accumulated score if player has points
+    if (this.mode === 'solo') {
+      player.connected = false;
+      if (
+        player.score > 0 &&
+        !this.soloEndedByWrongAnswer &&
+        (this.phase === 'question' || this.phase === 'round_result' || this.phase === 'decisive_choice')
+      ) {
+        this.soloStoppedEarly = true;
+        this._finishMatch();
+        return { ok: true, removed: true, savedScore: player.score };
+      }
+      this._clearAllTimers();
+      return { ok: true, removed: true, savedScore: 0 };
+    }
+
+    // Safe exit in PvP modes: mark player disconnected/eliminated so match never stalls
     player.connected = false;
+    if (!player.eliminated) {
+      player.eliminated = true;
+      player.eliminatedRound = this.currentRound || 1;
+    }
+    if (this.hostId === playerId) {
+      const nextHuman = [...this.players.values()].find((p) => !p.isBot && p.connected);
+      this.hostId = nextHuman ? nextHuman.id : null;
+    }
+
+    const alivePlayers = [...this.players.values()].filter((p) => !p.eliminated);
+    if (
+      alivePlayers.length === 0 ||
+      ((this.mode === 'duel_1v1' || this.mode === 'elimination') && alivePlayers.length <= 1)
+    ) {
+      this._finishMatch();
+      return { ok: true, removed: false, forfeited: true };
+    }
+
+    if (this.phase === 'prep') {
+      if (!player.loadoutReady) {
+        player.loadout = [...DEFAULT_LOADOUT];
+        player.loadoutReady = true;
+      }
+      if ([...this.players.values()].every((p) => p.loadoutReady || p.eliminated)) {
+        this._startNextRound();
+        return { ok: true, removed: false, forfeited: true };
+      }
+    } else if (this.phase === 'question' && this.roundState) {
+      this.roundState.activePlayerIds.delete(playerId);
+      const allAnswered = [...this.roundState.activePlayerIds].every((id) =>
+        this.roundState.answers.has(id)
+      );
+      if (allAnswered) {
+        this._resolveCurrentRound();
+        return { ok: true, removed: false, forfeited: true };
+      }
+    } else if (this.phase === 'decisive_choice') {
+      player.decisiveChoice = 'guarantee';
+      if (alivePlayers.every((p) => p.decisiveChoice !== null)) {
+        this._startDecisiveQuestion();
+        return { ok: true, removed: false, forfeited: true };
+      }
+    }
+
     this._emitState();
-    return { ok: true, removed: false };
+    return { ok: true, removed: false, forfeited: true };
   }
 
   setPlayerConnected(playerId, connected) {
