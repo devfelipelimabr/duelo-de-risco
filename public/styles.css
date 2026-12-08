@@ -3183,3 +3183,11 @@ body {
     padding: 7px 12px;
   }
 }
+
+.ban-penalty-hint {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gold-bright);
+  line-height: 1.35;
+}

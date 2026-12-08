@@ -1548,11 +1548,30 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       'solo banned categories r1'
     );
     assert.deepEqual(soloR1.state.excludedCategories, ['Games', 'História']);
+    assert.ok(Math.abs(soloR1.state.me.banScoreFactor - 4 / 6) < 0.001);
     const soloRoom = appServer.roomManager.getRoom(soloR1.state.roomId);
     assert.equal(soloRoom.questions.length, 12);
     assert.ok(
       soloRoom.questions.every((q) => !['Games', 'História'].includes(q.category)),
       'Solo questions must exclude banned categories'
+    );
+
+    // Answer Round 1 correctly -> points must be proportionally reduced by 4/6 (~66.7%)
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'submit_answer',
+      roomId: soloR1.state.roomId,
+      optionIndex: soloRoom.roundState.question.correctIndex,
+    });
+    const soloR2 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === soloR1.state.roomId && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'solo banned categories r2'
+    );
+    assert.ok(
+      soloR2.state.me.score >= 666 && soloR2.state.me.score <= 734,
+      `Expected Round 1 score scaled by 4/6 (666..734), got ${soloR2.state.me.score}`
     );
     c1.send({ type: 'leave_room', roomId: soloR1.state.roomId });
 

@@ -200,6 +200,17 @@ export class MatchRoom {
     this.excludedCategories = sorted.slice(0, maxExcludable).map(([cat]) => cat);
   }
 
+  _getPlayerBanScoreFactor(playerId) {
+    if (this.theme) return 1;
+    const bannedCount = (this.playerBans.get(playerId) || []).length;
+    if (bannedCount <= 0) return 1;
+    const totalCategories = Math.max(
+      1,
+      (this.repository?.getCategories?.() || []).length || 6
+    );
+    return Math.max(0.1, (totalCategories - bannedCount) / totalCategories);
+  }
+
   addPlayer(player, { excludedCategories = [] } = {}) {
     if (this.phase !== 'lobby') {
       return { ok: false, error: 'A partida já foi iniciada.' };
@@ -851,6 +862,7 @@ export class MatchRoom {
     for (const player of activePlayers) {
       const ans = rs.answers.get(player.id) || null;
       const eff = rs.effects.get(player.id);
+      const banScoreFactor = this._getPlayerBanScoreFactor(player.id);
       let scoreDelta = 0;
       let speedBonus = 0;
       let pressureBonus = 0;
@@ -864,13 +876,17 @@ export class MatchRoom {
           const baseGain = basePoints;
           const speedRatio =
             this.timers.roundTimeMs > 0 ? Math.max(0, 1 - ans.elapsedMs / this.timers.roundTimeMs) : 0;
-          speedBonus = Math.round(basePoints * 0.1 * speedRatio);
-          scoreDelta = baseGain + speedBonus;
+          const rawSpeedBonus = Math.round(basePoints * 0.1 * speedRatio);
+          speedBonus = Math.round(rawSpeedBonus * banScoreFactor);
+          scoreDelta = Math.round((baseGain + rawSpeedBonus) * banScoreFactor);
 
           this.soloRoundsCompleted += 1;
           if (tier.checkpoint) {
             this.soloCheckpointReached = true;
-            this.soloCheckpointScore = Math.max(this.soloCheckpointScore, tier.basePoints);
+            this.soloCheckpointScore = Math.max(
+              this.soloCheckpointScore,
+              Math.round(tier.basePoints * banScoreFactor)
+            );
           }
           if (rs.isDecisive) {
             this.soloReachedMillion = true;
@@ -885,7 +901,10 @@ export class MatchRoom {
             this.soloRoundsCompleted += 1;
             if (tier.checkpoint) {
               this.soloCheckpointReached = true;
-              this.soloCheckpointScore = Math.max(this.soloCheckpointScore, tier.basePoints);
+              this.soloCheckpointScore = Math.max(
+                this.soloCheckpointScore,
+                Math.round(tier.basePoints * banScoreFactor)
+              );
             }
           } else {
             const halfScore = Math.round(player.score * 0.5);
@@ -903,13 +922,16 @@ export class MatchRoom {
         const baseGain = Math.round(basePoints * multiplier);
         const speedWindow = eff.pressureApplied ? this.timers.roundTimeMs * 0.5 : this.timers.roundTimeMs;
         const speedRatio = speedWindow > 0 ? Math.max(0, 1 - ans.elapsedMs / speedWindow) : 0;
-        speedBonus = Math.round(basePoints * 0.4 * speedRatio);
+        const rawSpeedBonus = Math.round(basePoints * 0.4 * speedRatio);
+        let rawPressureBonus = 0;
 
         if (rs.firstAnsweredPlayerId !== null && rs.firstAnsweredPlayerId !== player.id) {
-          pressureBonus = Math.round(basePoints * 0.15);
+          rawPressureBonus = Math.round(basePoints * 0.15);
         }
 
-        scoreDelta = baseGain + speedBonus + pressureBonus;
+        speedBonus = Math.round(rawSpeedBonus * banScoreFactor);
+        pressureBonus = Math.round(rawPressureBonus * banScoreFactor);
+        scoreDelta = Math.round((baseGain + rawSpeedBonus + rawPressureBonus) * banScoreFactor);
       } else {
         player.streak = 0;
         player.wrongCount += 1;
@@ -1334,6 +1356,8 @@ export class MatchRoom {
           decisiveChoice: self.decisiveChoice,
           hasAnswered: isQuestionPhase ? rs.answers.has(self.id) : false,
           isActiveThisRound: isQuestionPhase ? rs.activePlayerIds.has(self.id) : !self.eliminated,
+          bannedCategories: this.theme ? [] : [...(this.playerBans.get(self.id) || [])],
+          banScoreFactor: this._getPlayerBanScoreFactor(self.id),
           roundEffects,
         }
       : null;

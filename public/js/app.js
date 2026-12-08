@@ -188,6 +188,7 @@ const els = {
   banCategoriesPicker: $('ban-categories-picker'),
   banCategoriesCount: $('ban-categories-count'),
   banCategoriesChips: $('ban-categories-chips'),
+  banPenaltyHint: $('ban-penalty-hint'),
   btnClearBans: $('btn-clear-bans'),
   btnQueue: $('btn-queue'),
   btnCreateRoom: $('btn-create-room'),
@@ -471,6 +472,17 @@ function renderBanChips() {
   }
   if (els.btnClearBans) {
     els.btnClearBans.classList.toggle('hidden', state.bannedCategories.length === 0);
+  }
+  if (els.banPenaltyHint) {
+    const totalCats = Math.max(1, categoryNames.length || 6);
+    const bannedCount = state.bannedCategories.length;
+    if (bannedCount > 0) {
+      const pctLoss = Math.round((bannedCount / totalCats) * 100);
+      els.banPenaltyHint.textContent = `⚠️ Penalidade proporcional: -${pctLoss}% nos pontos ganhos (${totalCats - bannedCount}/${totalCats} categorias ativas).`;
+      els.banPenaltyHint.classList.remove('hidden');
+    } else {
+      els.banPenaltyHint.classList.add('hidden');
+    }
   }
 
   if (!categoryNames.length) {
