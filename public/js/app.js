@@ -119,6 +119,12 @@ const els = {
   btnLogout: $('btn-logout'),
   btnMusic: $('btn-music'),
   btnMute: $('btn-mute'),
+  btnArenaMute: $('btn-arena-mute'),
+  btnArenaLeave: $('btn-arena-leave'),
+  mobileModeSummary: $('mobile-mode-summary'),
+  decisiveDesc: $('decisive-desc'),
+  decisiveRiskTitle: $('decisive-risk-title'),
+  decisiveRiskSub: $('decisive-risk-sub'),
   toastContainer: $('toast-container'),
 
   screens: {
@@ -292,6 +298,10 @@ function updateMuteButton() {
   els.btnMute.textContent = muted ? '🔇' : '🔊';
   els.btnMute.title = muted ? 'Som desativado (clique para ativar)' : 'Som ativado (clique para silenciar)';
   els.btnMute.classList.toggle('is-off', muted);
+  if (els.btnArenaMute) {
+    els.btnArenaMute.textContent = muted ? '🔇' : '🔊';
+    els.btnArenaMute.classList.toggle('is-off', muted);
+  }
   updateMusicButton();
 }
 
@@ -407,6 +417,12 @@ function updateLobbyModeUI() {
   els.btnStartSolo.classList.toggle('hidden', !isSolo);
   els.btnQueue.classList.toggle('hidden', isSolo);
   els.btnCreateRoom.classList.toggle('hidden', isSolo);
+
+  if (els.mobileModeSummary && els.modeCards) {
+    const selectedCard = els.modeCards.querySelector(`.mode-card[data-mode="${state.selectedMode}"]`);
+    const desc = selectedCard?.querySelector('p')?.textContent?.trim() || '';
+    els.mobileModeSummary.textContent = desc;
+  }
 
   renderCategoryOptions();
 }
@@ -896,6 +912,7 @@ function renderArena(room) {
   els.hudRound.textContent = `Rodada ${roundNum}/${totalRounds}`;
   els.hudDifficulty.textContent = formatStars(question?.difficulty || 1);
   els.hudMultiplier.textContent = `${multiplier}x`;
+  els.hudMultiplier.classList.toggle('hidden', room.mode === 'solo');
   els.hudPot.textContent = potLabel;
   els.hudMyScore.textContent = formatMoney(me?.score ?? 0);
 
@@ -1232,6 +1249,23 @@ function renderDecisiveModal(room) {
   const me = getMeFromRoom(room);
   const myChoice = me?.decisiveChoice || null;
   const disabled = Boolean(myChoice || me?.eliminated);
+  const isSolo = room.mode === 'solo';
+
+  if (els.decisiveDesc && els.decisiveRiskTitle && els.decisiveRiskSub) {
+    if (isSolo) {
+      const cpScore = room.soloCheckpointScore || 0;
+      const fallbackText = cpScore > 0
+        ? `se errar sem Escudo, você garante pelo menos ${formatMoney(cpScore)} (Porto Seguro)`
+        : 'se errar sem Escudo, você leva metade do placar acumulado';
+      els.decisiveDesc.innerHTML = `Chegou a última rodada! Você pode encarar a <strong>Pergunta de R$ 1.000.000</strong> (${fallbackText}) ou parar agora e garantir seu prêmio atual.`;
+      els.decisiveRiskTitle.textContent = '🔥 ARRISCAR R$ 1.000.000';
+      els.decisiveRiskSub.textContent = 'Prêmio máximo da Escada Solo';
+    } else {
+      els.decisiveDesc.innerHTML = 'Chegou o momento da verdade. Você pode dobrar a aposta com <strong>multiplicador 2.5x</strong> (se errar, perde 50% do placar sem Escudo) ou garantir sua pontuação atual com segurança.';
+      els.decisiveRiskTitle.textContent = '🔥 ARRISCAR TUDO (2.5x)';
+      els.decisiveRiskSub.textContent = 'Prêmio máximo — alto risco';
+    }
+  }
 
   els.btnDecisiveRisk.disabled = disabled;
   els.btnDecisiveGuarantee.disabled = disabled;
@@ -1430,6 +1464,26 @@ function bindEvents() {
     updateMuteButton();
     if (!sound.isMuted()) sound.click();
   });
+
+  if (els.btnArenaMute) {
+    els.btnArenaMute.addEventListener('click', () => {
+      sound.toggleMute();
+      updateMuteButton();
+      if (!sound.isMuted()) sound.click();
+    });
+  }
+
+  if (els.btnArenaLeave) {
+    els.btnArenaLeave.addEventListener('click', () => {
+      if (!state.roomState?.roomId) return;
+      const confirmed = window.confirm('Deseja sair da partida atual e voltar ao lobby?');
+      if (!confirmed) return;
+      sound.click();
+      wsSend({ type: 'leave_room', roomId: state.roomState.roomId });
+      state.roomState = null;
+      showScreen('lobby');
+    });
+  }
 
   if (els.btnMusic) {
     els.btnMusic.addEventListener('click', () => {

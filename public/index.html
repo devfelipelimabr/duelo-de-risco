@@ -182,6 +182,9 @@
               </button>
             </div>
 
+            <!-- Mobile-only unified mode summary (keeps 2x2 cards uniform height) -->
+            <p id="mobile-mode-summary" class="mobile-mode-summary"></p>
+
             <!-- Theme Dropdown (visible when themed or solo mode selected) -->
             <div id="theme-picker" class="theme-picker hidden">
               <label id="theme-picker-label" for="select-theme">Categoria Temática:</label>
@@ -382,6 +385,10 @@
               <span id="hud-my-score" class="my-score-value">R$ 0</span>
             </div>
             <div id="hud-timer-text" class="hud-timer-text">18s</div>
+            <div class="arena-mobile-controls">
+              <button id="btn-arena-mute" class="icon-btn arena-util-btn" type="button" aria-label="Alternar som" title="Alternar som">🔊</button>
+              <button id="btn-arena-leave" class="icon-btn arena-util-btn arena-leave-btn" type="button" aria-label="Sair da partida" title="Sair da partida">✕</button>
+            </div>
           </div>
         </div>
 
@@ -478,7 +485,7 @@
       <div class="decisive-glow" aria-hidden="true"></div>
       <span class="tag tag-gold">⚡ RODADA DECISIVA</span>
       <h2 class="decisive-title">PERGUNTA DO MILHÃO!</h2>
-      <p class="decisive-desc">
+      <p id="decisive-desc" class="decisive-desc">
         Chegou o momento da verdade. Você pode dobrar a aposta com <strong>multiplicador 2.5x</strong> (se errar, perde 50% do placar sem Escudo) ou garantir sua pontuação atual com segurança.
       </p>
 
@@ -488,8 +495,8 @@
 
       <div class="decisive-actions">
         <button id="btn-decisive-risk" class="btn btn-gold btn-decisive" type="button">
-          <span class="decisive-btn-title">🔥 ARRISCAR TUDO (2.5x)</span>
-          <span class="decisive-btn-sub">Prêmio máximo — alto risco</span>
+          <span id="decisive-risk-title" class="decisive-btn-title">🔥 ARRISCAR TUDO (2.5x)</span>
+          <span id="decisive-risk-sub" class="decisive-btn-sub">Prêmio máximo — alto risco</span>
         </button>
 
         <button id="btn-decisive-guarantee" class="btn btn-cyan btn-decisive" type="button">

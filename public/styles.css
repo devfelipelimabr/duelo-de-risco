@@ -2711,3 +2711,227 @@ body {
   background: rgba(245, 185, 66, 0.28);
   border-color: var(--gold-bright, #ffd670);
 }
+
+/* ==========================================================================
+   MOBILE-FIRST UI/UX & ACCESSIBILITY POLISH (DESIGN AUDIT)
+   ========================================================================== */
+
+/* Global keyboard focus-visible ring across all interactive elements */
+:is(button, a, [tabindex], input, select, textarea):focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Expanded accessible hit area for tutorial pagination dots */
+.tutorial-dot {
+  position: relative;
+}
+
+.tutorial-dot::after {
+  content: '';
+  position: absolute;
+  inset: -12px -6px;
+}
+
+/* Desktop defaults for mobile-only helpers */
+.mobile-mode-summary,
+.arena-mobile-controls {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  /* 1. Compact, non-clipping mobile topbar */
+  .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .brand-badge,
+  #ws-status-text {
+    display: none;
+  }
+
+  .ws-pill {
+    padding: 6px;
+    min-width: 30px;
+    min-height: 30px;
+    justify-content: center;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  .player-pill {
+    flex: 1 1 100%;
+    order: 3;
+    padding: 6px 10px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .btn-logout,
+  .btn-admin-link {
+    min-height: 40px;
+    padding: 6px 12px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* 2. Uniform 2x2 mode cards + dedicated summary strip below */
+  .mode-card.selected p {
+    display: none;
+  }
+
+  .mobile-mode-summary {
+    display: block;
+    margin: 8px 0 0;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: rgba(245, 185, 66, 0.08);
+    border: 1px solid rgba(245, 185, 66, 0.24);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+
+  .mobile-mode-summary:empty {
+    display: none;
+  }
+
+  /* 3. Keep Join-by-Code inline on mobile */
+  .join-code-bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  /* 4. Room Lobby: prioritize primary CTA on mobile */
+  .room-lobby-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .room-lobby-cta {
+    flex-direction: column-reverse;
+    width: 100%;
+  }
+
+  .room-lobby-cta .btn,
+  .room-lobby-footer > .btn {
+    width: 100%;
+  }
+
+  /* 5. Prep Phase: sticky footer in thumb zone during 15s countdown */
+  .prep-card {
+    padding-bottom: 0;
+  }
+
+  .prep-header {
+    margin-bottom: 12px;
+    gap: 10px;
+  }
+
+  .abilities-select-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .ability-pick-card {
+    padding: 12px;
+    gap: 4px;
+  }
+
+  .ability-pick-name {
+    font-size: 0.94rem;
+  }
+
+  .ability-pick-desc {
+    font-size: 0.78rem;
+    line-height: 1.3;
+  }
+
+  .prep-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: 0 -16px;
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    background: rgba(7, 11, 26, 0.94);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid rgba(245, 185, 66, 0.3);
+    border-radius: 0 0 18px 18px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .prep-footer .btn {
+    width: 100%;
+  }
+
+  /* 6. Arena mobile quick utility controls (mute + leave) */
+  body.in-match .arena-mobile-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 4px;
+  }
+
+  .arena-util-btn {
+    min-width: 38px;
+    min-height: 38px;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    font-size: 0.92rem;
+  }
+
+  .arena-leave-btn {
+    border-color: rgba(255, 59, 92, 0.4);
+    color: #ff99ab;
+  }
+
+  /* 7. Solo Ladder horizontal scroll edge-fade cue */
+  .solo-ladder {
+    scrollbar-width: none;
+    padding-left: 10px;
+    padding-right: 10px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  }
+
+  .solo-ladder::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* 8. Stop Solo button full-width on mobile */
+  .ability-bar-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ability-bar-right {
+    width: 100%;
+  }
+
+  .btn-stop-solo {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+/* Respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
