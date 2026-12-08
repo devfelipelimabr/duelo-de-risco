@@ -3191,3 +3191,77 @@ body {
   color: var(--gold-bright);
   line-height: 1.35;
 }
+
+.ban-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-ban-help {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 9px;
+  min-height: 30px;
+  border-radius: 999px;
+  touch-action: manipulation;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-ban-help:hover {
+  background: rgba(0, 229, 255, 0.14);
+  border-color: rgba(0, 229, 255, 0.45);
+  color: var(--cyan);
+}
+
+.tutorial-ban-table {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tutorial-ban-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+}
+
+.tutorial-ban-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.tutorial-ban-val {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.tutorial-ban-val.ok {
+  color: var(--emerald);
+}
+
+.tutorial-ban-val.warn {
+  color: var(--gold-bright);
+}
+
+.tutorial-ban-val.danger {
+  color: #ff99ab;
+}
+
+.tutorial-mode-rules {
+  gap: 8px;
+  font-size: 0.84rem;
+}

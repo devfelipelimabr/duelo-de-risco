@@ -2258,6 +2258,14 @@ if (btnTutorial) {
   });
 }
 
+const btnBanHelp = document.getElementById('btn-ban-help');
+if (btnBanHelp) {
+  btnBanHelp.addEventListener('click', () => {
+    sound.click();
+    openTutorial(4);
+  });
+}
+
 if (btnTutorialClose) {
   btnTutorialClose.addEventListener('click', () => {
     sound.click();

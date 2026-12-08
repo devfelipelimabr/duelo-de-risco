@@ -197,7 +197,10 @@
             <div id="ban-categories-picker" class="ban-categories-picker">
               <div class="ban-categories-head">
                 <span class="ban-categories-title">🚫 Banir Categorias <strong id="ban-categories-count">(0/2)</strong></span>
-                <button id="btn-clear-bans" class="btn-clear-bans hidden" type="button">Limpar</button>
+                <div class="ban-head-actions">
+                  <button id="btn-ban-help" class="btn-ban-help" type="button" title="Como funciona a filtragem de categorias">❓ Como funciona</button>
+                  <button id="btn-clear-bans" class="btn-clear-bans hidden" type="button">Limpar</button>
+                </div>
               </div>
               <div id="ban-categories-chips" class="ban-categories-chips" role="group" aria-label="Banir até 2 categorias"></div>
               <p id="ban-penalty-hint" class="ban-penalty-hint hidden"></p>
@@ -535,7 +538,7 @@
   <div id="modal-tutorial" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
     <div class="glass-card modal-card tutorial-card">
       <div class="tutorial-top">
-        <span id="tutorial-step-badge" class="tag tag-gold">PASSO 1 DE 4</span>
+        <span id="tutorial-step-badge" class="tag tag-gold">PASSO 1 DE 5</span>
         <button id="btn-tutorial-close" class="icon-btn tutorial-close-btn" type="button" aria-label="Fechar tutorial">✕</button>
       </div>
 
@@ -611,11 +614,40 @@
         </ul>
       </div>
 
+      <!-- Step 5: Filtragem e Banimento de Categorias -->
+      <div class="tutorial-step" data-tutorial-step="4">
+        <h2 class="tutorial-heading">Filtragem e Banimento de Categorias</h2>
+        <p class="tutorial-lead">No PvP (<strong>Duelo 1v1</strong> e <strong>Eliminação</strong>), você pode banir até <strong>2 das 6 categorias</strong> no Lobby — com troca justa na pontuação:</p>
+
+        <div class="tutorial-ban-table" aria-label="Penalidade proporcional por categorias banidas">
+          <div class="tutorial-ban-cell">
+            <span class="tutorial-ban-label">0 banidas (6/6)</span>
+            <strong class="tutorial-ban-val ok">100% pts</strong>
+          </div>
+          <div class="tutorial-ban-cell">
+            <span class="tutorial-ban-label">1 banida (5/6)</span>
+            <strong class="tutorial-ban-val warn">-17% pts</strong>
+          </div>
+          <div class="tutorial-ban-cell">
+            <span class="tutorial-ban-label">2 banidas (4/6)</span>
+            <strong class="tutorial-ban-val danger">-33% pts</strong>
+          </div>
+        </div>
+
+        <ul class="tutorial-list tutorial-mode-rules">
+          <li><strong>Penalidade Individual:</strong> Apenas quem baniu categorias tem os pontos reduzidos proporcionalmente; rivais sem bans ganham 100%.</li>
+          <li><strong>Combinação no PvP:</strong> Os bans de todos na sala são combinados e exibidos no lobby, garantindo sempre <strong>no mínimo 2 categorias ativas</strong> (priorizando os mais votados).</li>
+          <li><strong>Modo Solo &amp; Temático:</strong> No <strong>Solo</strong> todas as 6 categorias são obrigatórias (100% dos pontos). No <strong>Temático</strong> você escolhe 1 categoria fixa sem penalidade.</li>
+          <li><strong>Salvo Automaticamente:</strong> Suas preferências de ban ficam guardadas no navegador e podem ser limpas com um clique.</li>
+        </ul>
+      </div>
+
       <div class="tutorial-dots" id="tutorial-dots" aria-label="Progresso do tutorial">
         <button type="button" class="tutorial-dot active" data-tutorial-goto="0" aria-label="Passo 1"></button>
         <button type="button" class="tutorial-dot" data-tutorial-goto="1" aria-label="Passo 2"></button>
         <button type="button" class="tutorial-dot" data-tutorial-goto="2" aria-label="Passo 3"></button>
         <button type="button" class="tutorial-dot" data-tutorial-goto="3" aria-label="Passo 4"></button>
+        <button type="button" class="tutorial-dot" data-tutorial-goto="4" aria-label="Passo 5"></button>
       </div>
 
       <div class="tutorial-footer">
