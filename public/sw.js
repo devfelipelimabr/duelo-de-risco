@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duelo-de-risco-v3';
+const CACHE_NAME = 'duelo-de-risco-v5';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -56,8 +56,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache dynamic API, OAuth, or WebSocket paths
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/ws')) {
+  // Never cache dynamic API, OAuth, Admin, or WebSocket paths
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/ws')
+  ) {
     return;
   }
 

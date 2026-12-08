@@ -433,6 +433,78 @@ export function createRoomManager(repository, options = {}) {
     return roomId ? rooms.get(roomId) || null : null;
   }
 
+  function getLiveStats() {
+    let queuedPlayersCount = 0;
+    for (const list of queues.values()) {
+      queuedPlayersCount += list.length;
+    }
+    return {
+      onlinePlayers: connections.size,
+      activeRoomsCount: rooms.size,
+      queuedPlayersCount,
+    };
+  }
+
+  function listAllRoomsAdmin() {
+    const list = [];
+    for (const room of rooms.values()) {
+      const players = [...room.players.values()].map((p) => ({
+        id: p.id,
+        username: p.username,
+        isBot: Boolean(p.isBot),
+        connected: Boolean(p.connected),
+        score: p.score ?? 0,
+        eliminated: Boolean(p.eliminated),
+      }));
+      list.push({
+        roomId: room.id,
+        code: room.code,
+        mode: room.mode,
+        modeName: room.modeConfig.name,
+        theme: room.theme,
+        phase: room.phase,
+        currentRound: room.currentRound,
+        totalRounds: room.totalRounds,
+        isPrivate: Boolean(room.isPrivate),
+        playerCount: room.players.size,
+        maxPlayers: room.modeConfig.maxPlayers,
+        createdAt: room.createdAt,
+        players,
+      });
+    }
+    list.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+    return list;
+  }
+
+  function forceCloseRoom(roomId) {
+    const room = rooms.get(roomId);
+    if (!room) {
+      return { ok: false, error: 'Sala não encontrada.' };
+    }
+    const humanIds = [];
+    for (const p of room.players.values()) {
+      if (!p.isBot) {
+        humanIds.push(p.id);
+      }
+      if (playerRoomMap.get(p.id) === room.id) {
+        playerRoomMap.delete(p.id);
+      }
+    }
+    room.destroy();
+    rooms.delete(room.id);
+    codeToRoomId.delete(room.code);
+
+    for (const pid of humanIds) {
+      safeSend(pid, { type: 'left_room', roomId: room.id });
+      safeSend(pid, {
+        type: 'error',
+        message: 'Esta sala foi encerrada pelo administrador.',
+      });
+    }
+
+    return { ok: true, roomId: room.id, code: room.code };
+  }
+
   function destroy() {
     for (const room of rooms.values()) {
       room.destroy();
@@ -455,6 +527,9 @@ export function createRoomManager(repository, options = {}) {
     addBot,
     handleAction,
     listPublicRooms,
+    getLiveStats,
+    listAllRoomsAdmin,
+    forceCloseRoom,
     getRoom,
     getRoomByCode,
     getPlayerRoom,

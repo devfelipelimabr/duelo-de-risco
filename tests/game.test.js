@@ -863,7 +863,7 @@ test('Google OAuth exclusive enforcement: blocks nickname login and authenticate
 // ============================================================================
 // 8. Single-Player Mode (Solo — Escada do Milhão) E2E
 // ============================================================================
-test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_solo cash-out, wrong-answer fallback, and full 7-round decisive_choice run', async () => {
+test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_solo cash-out, wrong-answer fallback, and full 12-round decisive_choice run', async () => {
   const appServer = createAppServer({
     dbPath: ':memory:',
     port: 0,
@@ -898,9 +898,9 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
     );
     const roomIdA = r1Msg.state.roomId;
     assert.equal(r1Msg.state.mode, 'solo');
-    assert.equal(r1Msg.state.totalRounds, 7);
+    assert.equal(r1Msg.state.totalRounds, 12);
     assert.deepEqual(r1Msg.state.me.loadout, ['escudo', 'cartas', 'universitarios']);
-    assert.ok(Array.isArray(r1Msg.state.soloLadder) && r1Msg.state.soloLadder.length === 7);
+    assert.ok(Array.isArray(r1Msg.state.soloLadder) && r1Msg.state.soloLadder.length === 12);
     assertNoSecretKeys(r1Msg.state, 'solo.r1.questionState');
 
     // Solo room must NOT appear in GET /api/rooms
@@ -1074,7 +1074,7 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
     assert.equal(finB.state.me.score, expectedFallback);
 
     // ------------------------------------------------------------------------
-    // Run C: Full 7-round solo run reaches decisive_choice before Round 7 & finishes
+    // Run C: Full 12-round solo run reaches decisive_choice before Round 12 & finishes
     // ------------------------------------------------------------------------
     cursor = client.messages.length;
     client.send({ type: 'start_solo' });
@@ -1092,8 +1092,8 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
     const roomIdC = r1CMsg.state.roomId;
     const roomC = appServer.roomManager.getRoom(roomIdC);
 
-    // Play Rounds 1..6 answering correctly
-    for (let roundNum = 1; roundNum <= 6; roundNum += 1) {
+    // Play Rounds 1..11 answering correctly
+    for (let roundNum = 1; roundNum <= 11; roundNum += 1) {
       if (roundNum > 1) {
         const qMsg = await client.waitForNext(
           (m) =>
@@ -1106,7 +1106,13 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
           `solo run C round ${roundNum}`
         );
         if (roundNum >= 5) {
-          assert.equal(qMsg.state.soloCheckpointReached, true, 'Checkpoint should be reached after Round 4');
+          assert.equal(qMsg.state.soloCheckpointReached, true, 'Checkpoint 1 should be reached after Round 4');
+        }
+        if (roundNum >= 5 && roundNum <= 8) {
+          assert.equal(qMsg.state.soloCheckpointScore, 10000, 'Checkpoint 1 score should be 10000');
+        }
+        if (roundNum >= 9) {
+          assert.equal(qMsg.state.soloCheckpointScore, 100000, 'Checkpoint 2 score should be 100000 after Round 8');
         }
       }
       const correctIdx = roomC.roundState.question.correctIndex;
@@ -1114,7 +1120,7 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
       client.send({ type: 'submit_answer', roomId: roomIdC, optionIndex: correctIdx });
     }
 
-    // Must enter decisive_choice before Round 7
+    // Must enter decisive_choice before Round 12
     const decisiveMsg = await client.waitForNext(
       (m) => m.type === 'room_state' && m.state.roomId === roomIdC && m.state.phase === 'decisive_choice',
       cursor,
@@ -1122,21 +1128,22 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
       'solo run C decisive_choice'
     );
     assert.equal(decisiveMsg.state.soloCheckpointReached, true);
+    assert.equal(decisiveMsg.state.soloCheckpointScore, 100000);
 
     cursor = client.messages.length;
     client.send({ type: 'decisive_choice', roomId: roomIdC, decision: 'risk' });
 
-    const r7CMsg = await client.waitForNext(
+    const r12CMsg = await client.waitForNext(
       (m) =>
         m.type === 'room_state' &&
         m.state.roomId === roomIdC &&
         m.state.phase === 'question' &&
-        m.state.currentRound === 7,
+        m.state.currentRound === 12,
       cursor,
       3000,
-      'solo run C round 7'
+      'solo run C round 12'
     );
-    assert.equal(r7CMsg.state.question.isDecisive, true);
+    assert.equal(r12CMsg.state.question.isDecisive, true);
 
     cursor = client.messages.length;
     client.send({ type: 'submit_answer', roomId: roomIdC, optionIndex: roomC.roundState.question.correctIndex });
@@ -1149,6 +1156,8 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
     );
     assert.equal(finC.state.finalSummary.soloSummary.reachedMillion, true);
     assert.equal(finC.state.finalSummary.soloSummary.checkpointReached, true);
+    assert.equal(finC.state.finalSummary.soloSummary.checkpointScore, 100000);
+    assert.equal(finC.state.finalSummary.soloSummary.roundsCompleted, 12);
     assert.ok(finC.state.finalSummary.soloSummary.finalScore >= 1_000_000);
 
     // Final check: solo leaderboard updated, PvP ELO still 1000
@@ -1164,6 +1173,176 @@ test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_s
     assert.equal(playerRowFinal.losses, 0);
   } finally {
     await client.close();
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 9. Admin Panel (Owner: felipelima85@gmail.com) E2E
+// ============================================================================
+test('Admin Panel: restricts /api/admin/* to owner felipelima85@gmail.com and supports CRUD, players, rooms & matches', async () => {
+  const appServer = createAppServer({ dbPath: ':memory:', port: 0, timers: FAST_TIMERS });
+  const { url } = await appServer.start();
+
+  try {
+    // 1. Static admin page & assets are served
+    const adminPageRes = await fetch(`${url}/admin`);
+    assert.equal(adminPageRes.status, 200);
+    const adminHtml = await adminPageRes.text();
+    assert.ok(adminHtml.includes('Painel Administrativo'));
+
+    // 2. Unauthenticated requests to /api/admin/* return 401
+    const unauthRes = await fetch(`${url}/api/admin/overview`);
+    assert.equal(unauthRes.status, 401);
+
+    // 3. Regular authenticated user gets isAdmin=false and 403 on /api/admin/*
+    const regularUser = appServer.repository.upsertGooglePlayer({
+      googleId: 'google-regular-001',
+      email: 'jogador@example.com',
+      name: 'Jogador Comum',
+    });
+    const regularToken = appServer.repository.createSession(regularUser.id);
+    const regularCookie = `ddr_session=${regularToken}`;
+
+    const regularMe = await (await fetch(`${url}/api/me`, { headers: { Cookie: regularCookie } })).json();
+    assert.equal(regularMe.authenticated, true);
+    assert.equal(regularMe.isAdmin, false);
+
+    const forbiddenRes = await fetch(`${url}/api/admin/overview`, { headers: { Cookie: regularCookie } });
+    assert.equal(forbiddenRes.status, 403);
+
+    // 4. Owner (felipelima85@gmail.com) gets isAdmin=true and full access
+    const ownerUser = appServer.repository.upsertGooglePlayer({
+      googleId: 'google-owner-001',
+      email: 'felipelima85@gmail.com',
+      name: 'Felipe Lima',
+    });
+    const ownerToken = appServer.repository.createSession(ownerUser.id);
+    const ownerCookie = `ddr_session=${ownerToken}`;
+    const ownerHeaders = { Cookie: ownerCookie, 'Content-Type': 'application/json' };
+
+    const ownerMe = await (await fetch(`${url}/api/me`, { headers: { Cookie: ownerCookie } })).json();
+    assert.equal(ownerMe.authenticated, true);
+    assert.equal(ownerMe.isAdmin, true);
+
+    // Overview
+    const overviewRes = await fetch(`${url}/api/admin/overview`, { headers: { Cookie: ownerCookie } });
+    assert.equal(overviewRes.status, 200);
+    const overview = await overviewRes.json();
+    assert.equal(overview.ownerEmail, 'felipelima85@gmail.com');
+    assert.ok(overview.totalQuestions >= 300);
+    assert.equal(overview.totalPlayers, 2);
+
+    // Questions CRUD: Create -> Search -> Update -> Delete
+    const createQRes = await fetch(`${url}/api/admin/questions`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        category: 'Ciência',
+        difficulty: 3,
+        prompt: 'Qual é o símbolo químico do ouro na tabela periódica (teste admin)?',
+        options: ['Ag', 'Au', 'Fe', 'Cu'],
+        correctIndex: 1,
+        explanation: 'Au vem do latim aurum.',
+      }),
+    });
+    assert.equal(createQRes.status, 201);
+    const createdQ = await createQRes.json();
+    assert.ok(createdQ.id > 0);
+    assert.equal(createdQ.correctIndex, 1);
+
+    const listQRes = await fetch(
+      `${url}/api/admin/questions?q=${encodeURIComponent('teste admin')}&category=${encodeURIComponent('Ciência')}`,
+      { headers: { Cookie: ownerCookie } }
+    );
+    assert.equal(listQRes.status, 200);
+    const listQ = await listQRes.json();
+    assert.equal(listQ.total, 1);
+    assert.equal(listQ.items[0].id, createdQ.id);
+
+    const updateQRes = await fetch(`${url}/api/admin/questions/${createdQ.id}`, {
+      method: 'PUT',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        category: 'Ciência',
+        difficulty: 4,
+        prompt: 'Qual é o símbolo químico do ouro na tabela periódica (teste admin editado)?',
+        options: ['Ag', 'Au', 'Fe', 'Cu'],
+        correctIndex: 1,
+        explanation: 'Au vem do latim aurum (atualizado).',
+      }),
+    });
+    assert.equal(updateQRes.status, 200);
+    const updatedQ = await updateQRes.json();
+    assert.equal(updatedQ.difficulty, 4);
+
+    const delQRes = await fetch(`${url}/api/admin/questions/${createdQ.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(delQRes.status, 200);
+
+    // Players management: List -> Patch ELO -> Reset Stats -> Prevent self-delete -> Delete regular user
+    const playersList = await (
+      await fetch(`${url}/api/admin/players?q=Jogador`, { headers: { Cookie: ownerCookie } })
+    ).json();
+    assert.equal(playersList.total, 1);
+    assert.equal(playersList.items[0].id, regularUser.id);
+
+    const patchPRes = await fetch(`${url}/api/admin/players/${regularUser.id}`, {
+      method: 'PATCH',
+      headers: ownerHeaders,
+      body: JSON.stringify({ elo: 1450, wins: 7, losses: 2 }),
+    });
+    assert.equal(patchPRes.status, 200);
+    const patchedP = await patchPRes.json();
+    assert.equal(patchedP.elo, 1450);
+    assert.equal(patchedP.wins, 7);
+
+    const resetPRes = await fetch(`${url}/api/admin/players/${regularUser.id}/reset-stats`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(resetPRes.status, 200);
+    const resetP = await resetPRes.json();
+    assert.equal(resetP.elo, 1000);
+    assert.equal(resetP.wins, 0);
+
+    const selfDelRes = await fetch(`${url}/api/admin/players/${ownerUser.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(selfDelRes.status, 400);
+
+    const delPRes = await fetch(`${url}/api/admin/players/${regularUser.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(delPRes.status, 200);
+
+    // Live rooms: Create a solo room -> List rooms -> Force close room
+    const createdRoom = appServer.roomManager.startSolo(ownerUser);
+    assert.equal(createdRoom.ok, true);
+    const soloRoomId = createdRoom.roomId;
+
+    const roomsRes = await fetch(`${url}/api/admin/rooms`, { headers: { Cookie: ownerCookie } });
+    assert.equal(roomsRes.status, 200);
+    const roomsData = await roomsRes.json();
+    assert.ok(roomsData.rooms.some((r) => r.roomId === soloRoomId));
+
+    const closeRoomRes = await fetch(`${url}/api/admin/rooms/${soloRoomId}`, {
+      method: 'DELETE',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(closeRoomRes.status, 200);
+    assert.equal(appServer.roomManager.getRoom(soloRoomId), null);
+
+    // Matches history endpoint
+    const matchesRes = await fetch(`${url}/api/admin/matches`, { headers: { Cookie: ownerCookie } });
+    assert.equal(matchesRes.status, 200);
+    const matchesData = await matchesRes.json();
+    assert.ok(Array.isArray(matchesData.items));
+  } finally {
     await appServer.stop();
   }
 });

@@ -29,10 +29,10 @@ export const MODES = {
   solo: {
     id: 'solo',
     name: 'Solo — Escada do Milhão',
-    description: 'Modo individual clássico: escale os 7 degraus até R$ 1.000.000 com ajudas clássicas e porto seguro.',
+    description: 'Modo individual clássico: escale os 12 degraus até R$ 1.000.000 com ajudas clássicas e 2 portos seguros.',
     minPlayers: 1,
     maxPlayers: 1,
-    defaultRounds: 7,
+    defaultRounds: 12,
     roundTimeMs: 20000,
     isSolo: true,
   },
@@ -96,12 +96,17 @@ export const RISK_LADDER = [
 
 export const SOLO_LADDER = [
   { round: 1, label: 'R$ 1.000', basePoints: 1000, multiplier: 1.0, checkpoint: false, isDecisive: false },
-  { round: 2, label: 'R$ 5.000', basePoints: 5000, multiplier: 1.0, checkpoint: false, isDecisive: false },
-  { round: 3, label: 'R$ 15.000', basePoints: 15000, multiplier: 1.0, checkpoint: false, isDecisive: false },
-  { round: 4, label: 'R$ 50.000', basePoints: 50000, multiplier: 1.0, checkpoint: true, isDecisive: false },
-  { round: 5, label: 'R$ 150.000', basePoints: 150000, multiplier: 1.0, checkpoint: false, isDecisive: false },
-  { round: 6, label: 'R$ 500.000', basePoints: 500000, multiplier: 1.0, checkpoint: false, isDecisive: false },
-  { round: 7, label: 'R$ 1.000.000', basePoints: 1000000, multiplier: 1.0, checkpoint: false, isDecisive: true },
+  { round: 2, label: 'R$ 2.000', basePoints: 2000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 3, label: 'R$ 5.000', basePoints: 5000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 4, label: 'R$ 10.000', basePoints: 10000, multiplier: 1.0, checkpoint: true, isDecisive: false },
+  { round: 5, label: 'R$ 20.000', basePoints: 20000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 6, label: 'R$ 35.000', basePoints: 35000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 7, label: 'R$ 50.000', basePoints: 50000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 8, label: 'R$ 100.000', basePoints: 100000, multiplier: 1.0, checkpoint: true, isDecisive: false },
+  { round: 9, label: 'R$ 200.000', basePoints: 200000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 10, label: 'R$ 350.000', basePoints: 350000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 11, label: 'R$ 500.000', basePoints: 500000, multiplier: 1.0, checkpoint: false, isDecisive: false },
+  { round: 12, label: 'R$ 1.000.000', basePoints: 1000000, multiplier: 1.0, checkpoint: false, isDecisive: true },
 ];
 
 export const DECISIVE_TIER = {

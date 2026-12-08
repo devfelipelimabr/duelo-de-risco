@@ -68,12 +68,17 @@ const MODE_LABELS = {
 
 const DEFAULT_SOLO_LADDER = [
   { round: 1, basePoints: 1000, label: 'R$ 1.000' },
-  { round: 2, basePoints: 5000, label: 'R$ 5.000' },
-  { round: 3, basePoints: 15000, label: 'R$ 15.000' },
-  { round: 4, basePoints: 50000, label: 'R$ 50.000', checkpoint: true },
-  { round: 5, basePoints: 150000, label: 'R$ 150.000' },
-  { round: 6, basePoints: 500000, label: 'R$ 500.000' },
-  { round: 7, basePoints: 1000000, label: 'R$ 1.000.000', isDecisive: true },
+  { round: 2, basePoints: 2000, label: 'R$ 2.000' },
+  { round: 3, basePoints: 5000, label: 'R$ 5.000' },
+  { round: 4, basePoints: 10000, label: 'R$ 10.000', checkpoint: true },
+  { round: 5, basePoints: 20000, label: 'R$ 20.000' },
+  { round: 6, basePoints: 35000, label: 'R$ 35.000' },
+  { round: 7, basePoints: 50000, label: 'R$ 50.000' },
+  { round: 8, basePoints: 100000, label: 'R$ 100.000', checkpoint: true },
+  { round: 9, basePoints: 200000, label: 'R$ 200.000' },
+  { round: 10, basePoints: 350000, label: 'R$ 350.000' },
+  { round: 11, basePoints: 500000, label: 'R$ 500.000' },
+  { round: 12, basePoints: 1000000, label: 'R$ 1.000.000', isDecisive: true },
 ];
 
 const state = {
@@ -81,6 +86,7 @@ const state = {
   wsConnected: false,
   reconnectTimer: null,
   player: null,
+  isAdmin: false,
   selectedMode: 'duel_1v1',
   selectedTheme: '',
   leaderboardTab: 'pvp',
@@ -109,6 +115,7 @@ const els = {
   topbarAvatar: $('topbar-avatar'),
   topbarUsername: $('topbar-username'),
   topbarElo: $('topbar-elo'),
+  btnAdmin: $('btn-admin-panel'),
   btnLogout: $('btn-logout'),
   btnMusic: $('btn-music'),
   btnMute: $('btn-mute'),
@@ -527,6 +534,7 @@ function renderPlayerIdentity() {
 
   els.profileCard?.classList.add('is-authed');
   els.topbarPlayer.classList.remove('hidden');
+  els.btnAdmin?.classList.toggle('hidden', !state.isAdmin);
   els.topbarUsername.textContent = state.player.username;
   els.topbarElo.textContent = `${state.player.elo} ELO`;
 
@@ -939,7 +947,7 @@ function renderArena(room) {
           .map((step, idx) => {
             const stepRound = step.round ?? idx + 1;
             const pts = Number(step.basePoints ?? step.points ?? 0);
-            const isCheckpoint = Boolean(step.checkpoint || stepRound === 4);
+            const isCheckpoint = Boolean(step.checkpoint);
             const isMillion = Boolean(step.isDecisive || stepRound === ladder.length);
             const shortVal =
               pts >= 1_000_000
@@ -985,6 +993,10 @@ function renderArena(room) {
           .join('')}
       </div>
     `;
+    const activeStepEl = els.opponentsStrip.querySelector('.solo-step.active');
+    if (activeStepEl && typeof activeStepEl.scrollIntoView === 'function') {
+      activeStepEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
   } else {
     els.opponentsStrip.innerHTML = opponents
       .map((opp) => {
@@ -1205,7 +1217,7 @@ function renderRoundResultOverlay(room) {
   const soloStillAlive =
     isSolo &&
     (!meRes || meRes.isCorrect || meRes.shieldSaved) &&
-    (room.currentRound ?? 0) < (room.totalRounds ?? 7);
+    (room.currentRound ?? 0) < (room.totalRounds ?? DEFAULT_SOLO_LADDER.length);
   const canStopOverlay = soloStillAlive && (me?.score ?? 0) > 0;
   els.btnStopSoloOverlay.classList.toggle('hidden', !canStopOverlay);
   if (canStopOverlay) {
@@ -1265,7 +1277,7 @@ function renderPostMatch(room) {
     const reachedMillion = Boolean(soloSummary.reachedMillion || finalScore >= 1_000_000);
     const stoppedEarly = Boolean(soloSummary.stoppedEarly || me.decisiveChoice === 'guarantee');
     const roundsCompleted = soloSummary.roundsCompleted ?? room.currentRound ?? 0;
-    const totalRounds = room.totalRounds ?? 7;
+    const totalRounds = room.totalRounds ?? DEFAULT_SOLO_LADDER.length;
 
     if (reachedMillion) {
       els.postMatchHeadline.textContent = 'Você Conquistou o Milhão!';
@@ -1281,7 +1293,10 @@ function renderPostMatch(room) {
       `<span class="tag tag-cyan">${roundsCompleted}/${totalRounds} Rodadas</span>`,
     ];
     if (soloSummary.checkpointReached) {
-      metaTags.push('<span class="tag tag-gold">🛡️ Checkpoint R$ 50k Alcançado</span>');
+      const cpLabel = soloSummary.checkpointScore
+        ? `🛡️ Porto Seguro ${formatMoney(soloSummary.checkpointScore)}`
+        : '🛡️ Porto Seguro Alcançado';
+      metaTags.push(`<span class="tag tag-gold">${cpLabel}</span>`);
     }
     if (stoppedEarly && !reachedMillion) {
       metaTags.push('<span class="tag tag-emerald">🛑 Parou com Segurança</span>');
@@ -1738,6 +1753,7 @@ async function init() {
     }
     if (me && me.authenticated && me.player) {
       state.player = me.player;
+      state.isAdmin = Boolean(me.isAdmin);
     }
   } catch {
     // Handled gracefully

@@ -1109,6 +1109,7 @@ export class MatchRoom {
               stoppedEarly: this.soloStoppedEarly,
               reachedMillion: this.soloReachedMillion,
               checkpointReached: this.soloCheckpointReached,
+              checkpointScore: this.soloCheckpointScore,
               finalScore: soloPlayer ? soloPlayer.score : 0,
               roundsCompleted: this.soloRoundsCompleted,
             },
@@ -1229,6 +1230,7 @@ export class MatchRoom {
         ? {
             soloLadder: SOLO_LADDER,
             soloCheckpointReached: this.soloCheckpointReached,
+            soloCheckpointScore: this.soloCheckpointScore,
           }
         : {}),
     };

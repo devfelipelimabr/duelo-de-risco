@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Painel Administrativo — Duelo de Risco</title>
+  <meta name="theme-color" content="#070b1a" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <div class="studio-backdrop" aria-hidden="true">
+    <div class="spotlight spotlight-left"></div>
+    <div class="spotlight spotlight-right"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="admin-toasts" class="toast-container" aria-live="polite"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="admin-topbar">
+    <div class="topbar-brand">
+      <div class="brand-emblem" aria-hidden="true">★</div>
+      <div class="brand-text">
+        <span class="brand-title">DUELO DE RISCO</span>
+        <span class="brand-badge">PAINEL ADMIN</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="admin-owner-pill" class="owner-pill hidden">
+        <img id="admin-avatar" class="owner-avatar hidden" src="" alt="Avatar" referrerpolicy="no-referrer" />
+        <div class="owner-meta">
+          <span id="admin-name" class="owner-name"></span>
+          <span id="admin-email" class="owner-email"></span>
+        </div>
+        <span class="badge badge-gold">OWNER</span>
+      </div>
+      <a href="/" class="btn btn-ghost btn-sm">← Voltar ao Jogo</a>
+      <button id="btn-admin-logout" class="btn btn-outline btn-sm hidden" type="button">Sair</button>
+    </div>
+  </header>
+
+  <main class="admin-shell">
+    <!-- Auth / Access Gate -->
+    <section id="admin-gate" class="gate-screen">
+      <div class="glass-card gate-card">
+        <div id="gate-loading" class="gate-state">
+          <div class="spinner"></div>
+          <h2>Verificando credenciais...</h2>
+          <p>Validando sessão de administrador.</p>
+        </div>
+
+        <div id="gate-login" class="gate-state hidden">
+          <div class="gate-icon">🔐</div>
+          <h2>Acesso Administrativo</h2>
+          <p>Entre com a conta Google autorizada para gerenciar o Duelo de Risco.</p>
+          <a href="/auth/google" class="btn btn-gold btn-lg">Entrar com Google</a>
+          <p id="gate-oauth-warn" class="warn-text hidden">
+            Google OAuth não está configurado neste servidor.
+          </p>
+        </div>
+
+        <div id="gate-denied" class="gate-state hidden">
+          <div class="gate-icon">⛔</div>
+          <h2>Acesso Restrito</h2>
+          <p>
+            A conta <strong id="denied-email"></strong> não tem permissão de administrador.
+            Apenas o proprietário do jogo pode acessar este painel.
+          </p>
+          <div class="gate-actions">
+            <a href="/" class="btn btn-gold">Voltar ao Jogo</a>
+            <button id="btn-denied-logout" class="btn btn-outline" type="button">Trocar Conta</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Admin Dashboard -->
+    <section id="admin-app" class="admin-app hidden">
+      <!-- Navigation Tabs -->
+      <nav class="admin-nav" role="tablist" aria-label="Seções do Painel Administrativo">
+        <button type="button" class="nav-tab active" data-tab="overview" role="tab" aria-selected="true">
+          📊 Visão Geral
+        </button>
+        <button type="button" class="nav-tab" data-tab="questions" role="tab" aria-selected="false">
+          ❓ Perguntas
+        </button>
+        <button type="button" class="nav-tab" data-tab="players" role="tab" aria-selected="false">
+          👥 Jogadores
+        </button>
+        <button type="button" class="nav-tab" data-tab="rooms" role="tab" aria-selected="false">
+          🏟️ Salas ao Vivo
+        </button>
+        <button type="button" class="nav-tab" data-tab="matches" role="tab" aria-selected="false">
+          📜 Partidas
+        </button>
+      </nav>
+
+      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <div id="tab-overview" class="tab-panel active">
+        <div class="panel-header">
+          <div>
+            <h1>Visão Geral</h1>
+            <p class="subtitle">Métricas em tempo real e resumo do banco de dados.</p>
+          </div>
+          <button id="btn-refresh-overview" class="btn btn-outline btn-sm" type="button">↻ Atualizar</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Jogadores Cadastrados</span>
+            <strong id="kpi-players" class="kpi-value gold">0</strong>
+          </div>
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Banco de Perguntas</span>
+            <strong id="kpi-questions" class="kpi-value cyan">0</strong>
+          </div>
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Partidas Registradas</span>
+            <strong id="kpi-matches" class="kpi-value">0</strong>
+            <span id="kpi-matches-sub" class="kpi-sub">0 PvP • 0 Solo</span>
+          </div>
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Online Agora (WS)</span>
+            <strong id="kpi-online" class="kpi-value emerald">0</strong>
+            <span id="kpi-live-sub" class="kpi-sub">0 salas • 0 na fila</span>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <div class="glass-card section-card">
+            <h3>Perguntas por Categoria</h3>
+            <div id="chart-categories" class="bar-list"></div>
+          </div>
+          <div class="glass-card section-card">
+            <h3>Perguntas por Dificuldade</h3>
+            <div id="chart-difficulties" class="bar-list"></div>
+          </div>
+        </div>
+
+        <div class="glass-card section-card">
+          <h3>Últimas Partidas</h3>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Modo</th>
+                  <th>Tema</th>
+                  <th>Vencedor</th>
+                  <th>Jogadores</th>
+                  <th>Maior Placar</th>
+                  <th>Data</th>
+                </tr>
+              </thead>
+              <tbody id="overview-recent-matches">
+                <tr><td colspan="6" class="empty-cell">Carregando...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 2: QUESTIONS ==================== -->
+      <div id="tab-questions" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h1>Banco de Perguntas</h1>
+            <p class="subtitle">Crie, edite, filtre e gerencie as perguntas do jogo.</p>
+          </div>
+          <button id="btn-new-question" class="btn btn-gold" type="button">+ Nova Pergunta</button>
+        </div>
+
+        <div class="glass-card toolbar-card">
+          <input id="q-search" type="search" class="input" placeholder="Buscar por enunciado, alternativa ou explicação..." />
+          <select id="q-filter-category" class="input select-sm">
+            <option value="">Todas as categorias</option>
+          </select>
+          <select id="q-filter-difficulty" class="input select-sm">
+            <option value="">Todas dificuldades</option>
+            <option value="1">★☆☆☆☆ (1)</option>
+            <option value="2">★★☆☆☆ (2)</option>
+            <option value="3">★★★☆☆ (3)</option>
+            <option value="4">★★★★☆ (4)</option>
+            <option value="5">★★★★★ (5)</option>
+          </select>
+          <button id="btn-q-search" class="btn btn-cyan btn-sm" type="button">Filtrar</button>
+        </div>
+
+        <div class="glass-card section-card">
+          <div class="table-meta">
+            <span id="q-count-label">0 perguntas</span>
+            <div class="pagination">
+              <button id="q-prev" class="btn btn-ghost btn-xs" type="button">← Anterior</button>
+              <span id="q-page-label">Página 1 / 1</span>
+              <button id="q-next" class="btn btn-ghost btn-xs" type="button">Próxima →</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Categoria</th>
+                  <th>Dif.</th>
+                  <th>Enunciado</th>
+                  <th>Correta</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="questions-tbody">
+                <tr><td colspan="6" class="empty-cell">Carregando...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 3: PLAYERS ==================== -->
+      <div id="tab-players" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h1>Jogadores</h1>
+            <p class="subtitle">Gerencie perfis, pontuação ELO, vitórias e contas.</p>
+          </div>
+        </div>
+
+        <div class="glass-card toolbar-card">
+          <input id="p-search" type="search" class="input" placeholder="Buscar por nome de usuário ou e-mail..." />
+          <button id="btn-p-search" class="btn btn-cyan btn-sm" type="button">Buscar</button>
+        </div>
+
+        <div class="glass-card section-card">
+          <div class="table-meta">
+            <span id="p-count-label">0 jogadores</span>
+            <div class="pagination">
+              <button id="p-prev" class="btn btn-ghost btn-xs" type="button">← Anterior</button>
+              <span id="p-page-label">Página 1 / 1</span>
+              <button id="p-next" class="btn btn-ghost btn-xs" type="button">Próxima →</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Jogador</th>
+                  <th>E-mail</th>
+                  <th>ELO</th>
+                  <th>V / D</th>
+                  <th>Melhor Solo</th>
+                  <th>Partidas</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="players-tbody">
+                <tr><td colspan="8" class="empty-cell">Carregando...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 4: LIVE ROOMS ==================== -->
+      <div id="tab-rooms" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h1>Salas ao Vivo</h1>
+            <p class="subtitle">Monitore partidas em andamento (incluindo salas privadas e Solo) e encerre salas se necessário.</p>
+          </div>
+          <button id="btn-refresh-rooms" class="btn btn-outline btn-sm" type="button">↻ Atualizar</button>
+        </div>
+
+        <div id="rooms-live-banner" class="live-stats-bar"></div>
+        <div id="rooms-grid" class="rooms-grid"></div>
+      </div>
+
+      <!-- ==================== TAB 5: MATCHES ==================== -->
+      <div id="tab-matches" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h1>Histórico de Partidas</h1>
+            <p class="subtitle">Registro completo de partidas encerradas em todos os modos.</p>
+          </div>
+        </div>
+
+        <div class="glass-card toolbar-card">
+          <select id="m-filter-mode" class="input select-sm">
+            <option value="">Todos os modos</option>
+            <option value="duel_1v1">Duelo 1v1</option>
+            <option value="elimination">Eliminação</option>
+            <option value="themed">Temático</option>
+            <option value="solo">Solo — Escada do Milhão</option>
+          </select>
+          <button id="btn-m-refresh" class="btn btn-cyan btn-sm" type="button">Atualizar</button>
+        </div>
+
+        <div class="glass-card section-card">
+          <div class="table-meta">
+            <span id="m-count-label">0 partidas</span>
+            <div class="pagination">
+              <button id="m-prev" class="btn btn-ghost btn-xs" type="button">← Anterior</button>
+              <span id="m-page-label">Página 1 / 1</span>
+              <button id="m-next" class="btn btn-ghost btn-xs" type="button">Próxima →</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Modo</th>
+                  <th>Tema</th>
+                  <th>Vencedor</th>
+                  <th>Participantes &amp; Placar</th>
+                  <th>Finalizada em</th>
+                </tr>
+              </thead>
+              <tbody id="matches-tbody">
+                <tr><td colspan="5" class="empty-cell">Carregando...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: CREATE / EDIT QUESTION ==================== -->
+  <div id="modal-question" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-header">
+        <h2 id="mq-title">Nova Pergunta</h2>
+        <button id="mq-close" class="icon-btn" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <form id="form-question" class="admin-form">
+        <input type="hidden" id="mq-id" />
+        <div class="form-row">
+          <label class="field">
+            <span>Categoria</span>
+            <input id="mq-category" class="input" list="categories-datalist" required placeholder="Ex: Ciência" />
+            <datalist id="categories-datalist"></datalist>
+          </label>
+          <label class="field">
+            <span>Dificuldade (1 a 5)</span>
+            <select id="mq-difficulty" class="input" required>
+              <option value="1">1 — Muito Fácil</option>
+              <option value="2">2 — Fácil</option>
+              <option value="3" selected>3 — Média</option>
+              <option value="4">4 — Difícil</option>
+              <option value="5">5 — Milhão</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Enunciado da Pergunta</span>
+          <textarea id="mq-prompt" class="input" rows="3" required placeholder="Digite a pergunta..."></textarea>
+        </label>
+
+        <div class="options-inputs">
+          <label class="field">
+            <span>Alternativa A</span>
+            <input id="mq-opt-0" class="input" required placeholder="Opção A" />
+          </label>
+          <label class="field">
+            <span>Alternativa B</span>
+            <input id="mq-opt-1" class="input" required placeholder="Opção B" />
+          </label>
+          <label class="field">
+            <span>Alternativa C</span>
+            <input id="mq-opt-2" class="input" required placeholder="Opção C" />
+          </label>
+          <label class="field">
+            <span>Alternativa D</span>
+            <input id="mq-opt-3" class="input" required placeholder="Opção D" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Alternativa Correta</span>
+          <select id="mq-correct" class="input" required>
+            <option value="0">A</option>
+            <option value="1">B</option>
+            <option value="2">C</option>
+            <option value="3">D</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Explicação (exibida após a rodada)</span>
+          <textarea id="mq-explanation" class="input" rows="2" required placeholder="Explique por que esta é a resposta correta..."></textarea>
+        </label>
+
+        <div class="modal-footer">
+          <button id="mq-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+          <button id="mq-submit" class="btn btn-gold" type="submit">Salvar Pergunta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: EDIT PLAYER ==================== -->
+  <div id="modal-player" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card modal-sm">
+      <div class="modal-header">
+        <h2>Editar Jogador</h2>
+        <button id="mp-close" class="icon-btn" type="button" aria-label="Fechar">✕</button>
+      </div>
+      <form id="form-player" class="admin-form">
+        <input type="hidden" id="mp-id" />
+        <label class="field">
+          <span>Nome de Usuário</span>
+          <input id="mp-username" class="input" minlength="2" maxlength="20" required />
+        </label>
+        <div class="form-row">
+          <label class="field">
+            <span>ELO</span>
+            <input id="mp-elo" type="number" min="0" class="input" required />
+          </label>
+          <label class="field">
+            <span>Pontos Totais</span>
+            <input id="mp-points" type="number" min="0" class="input" required />
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field">
+            <span>Vitórias</span>
+            <input id="mp-wins" type="number" min="0" class="input" required />
+          </label>
+          <label class="field">
+            <span>Derrotas</span>
+            <input id="mp-losses" type="number" min="0" class="input" required />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="mp-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+          <button class="btn btn-gold" type="submit">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

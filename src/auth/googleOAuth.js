@@ -1,8 +1,26 @@
 import crypto from 'node:crypto';
 
 export const SESSION_COOKIE_NAME = 'ddr_session';
+export const OWNER_EMAIL = 'felipelima85@gmail.com';
 const OAUTH_STATE_COOKIE_NAME = 'ddr_oauth_state';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+export function getAdminEmails() {
+  const emails = new Set([OWNER_EMAIL.toLowerCase()]);
+  const extra = process.env.ADMIN_EMAILS || '';
+  for (const part of extra.split(',')) {
+    const clean = part.trim().toLowerCase();
+    if (clean) emails.add(clean);
+  }
+  return emails;
+}
+
+export function isAdminPlayer(player) {
+  if (!player || typeof player.email !== 'string') return false;
+  const email = player.email.trim().toLowerCase();
+  if (!email) return false;
+  return getAdminEmails().has(email);
+}
 
 export function parseCookies(cookieHeader = '') {
   const result = {};
@@ -178,6 +196,7 @@ export function registerGoogleOAuthRoutes(app, repository) {
       return res.json({
         authenticated: false,
         oauthConfigured: configured,
+        isAdmin: false,
         player: null,
       });
     }
@@ -185,6 +204,7 @@ export function registerGoogleOAuthRoutes(app, repository) {
     return res.json({
       authenticated: true,
       oauthConfigured: configured,
+      isAdmin: isAdminPlayer(player),
       player,
     });
   });
@@ -209,4 +229,18 @@ export function getPlayerFromRequest(req, repository) {
   const token = cookies[SESSION_COOKIE_NAME];
   if (!token) return null;
   return repository.getSessionPlayer(token);
+}
+
+export function requireAdmin(repository) {
+  return (req, res, next) => {
+    const player = getPlayerFromRequest(req, repository);
+    if (!player) {
+      return res.status(401).json({ error: 'Autenticação necessária para acessar o painel administrativo.' });
+    }
+    if (!isAdminPlayer(player)) {
+      return res.status(403).json({ error: 'Acesso restrito ao administrador (owner).' });
+    }
+    req.adminPlayer = player;
+    return next();
+  };
 }

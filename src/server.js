@@ -7,6 +7,7 @@ import { createRepository } from './db/repository.js';
 import { ABILITIES, MODES } from './game/constants.js';
 import { createRoomManager } from './game/RoomManager.js';
 import { registerGoogleOAuthRoutes, getPlayerFromRequest } from './auth/googleOAuth.js';
+import { registerAdminRoutes } from './admin/adminRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +53,9 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
 
   // Google OAuth 2.0 routes (/auth/google, /auth/google/callback, /api/me, /api/logout)
   registerGoogleOAuthRoutes(app, repository);
+
+  // Admin panel & API (/admin, /api/admin/*) — owner-only (felipelima85@gmail.com)
+  registerAdminRoutes(app, { repository, roomManager, publicDir: PUBLIC_DIR });
 
   // REST API endpoints
   app.get('/api/health', (_req, res) => {

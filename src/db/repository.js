@@ -398,6 +398,371 @@ export function createRepository(dbPath) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(String(token));
   }
 
+  function getAdminOverview() {
+    const totals = db
+      .prepare(
+        `
+        SELECT
+          (SELECT COUNT(*) FROM players) AS totalPlayers,
+          (SELECT COUNT(*) FROM questions) AS totalQuestions,
+          (SELECT COUNT(*) FROM matches) AS totalMatches,
+          (SELECT COUNT(*) FROM matches WHERE mode = 'solo') AS soloMatches,
+          (SELECT COUNT(*) FROM matches WHERE mode != 'solo') AS pvpMatches
+      `
+      )
+      .get();
+
+    const questionsByCategory = db
+      .prepare(
+        `
+        SELECT category, COUNT(*) AS count
+        FROM questions
+        GROUP BY category
+        ORDER BY category ASC
+      `
+      )
+      .all();
+
+    const questionsByDifficulty = db
+      .prepare(
+        `
+        SELECT difficulty, COUNT(*) AS count
+        FROM questions
+        GROUP BY difficulty
+        ORDER BY difficulty ASC
+      `
+      )
+      .all();
+
+    const recentMatches = db
+      .prepare(
+        `
+        SELECT
+          m.id,
+          m.mode,
+          m.theme,
+          m.status,
+          m.winner_id AS winnerId,
+          w.username AS winnerUsername,
+          m.created_at AS createdAt,
+          m.finished_at AS finishedAt,
+          (SELECT COUNT(*) FROM match_players mp WHERE mp.match_id = m.id) AS playerCount,
+          (SELECT MAX(mp.score) FROM match_players mp WHERE mp.match_id = m.id) AS topScore
+        FROM matches m
+        LEFT JOIN players w ON w.id = m.winner_id
+        ORDER BY COALESCE(m.finished_at, m.created_at) DESC, m.rowid DESC
+        LIMIT 12
+      `
+      )
+      .all();
+
+    return {
+      ...totals,
+      questionsByCategory,
+      questionsByDifficulty,
+      recentMatches,
+    };
+  }
+
+  function listQuestionsAdmin({ q = '', category = '', difficulty = null, page = 1, limit = 25 } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 25));
+    const safePage = Math.max(1, Number(page) || 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const where = [];
+    const params = [];
+
+    const search = String(q || '').trim();
+    if (search) {
+      where.push('(prompt LIKE ? OR explanation LIKE ? OR options_json LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+
+    const cat = String(category || '').trim();
+    if (cat) {
+      where.push('category = ?');
+      params.push(cat);
+    }
+
+    const diff = Number(difficulty);
+    if (Number.isInteger(diff) && diff >= 1 && diff <= 5) {
+      where.push('difficulty = ?');
+      params.push(diff);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const { total } = db
+      .prepare(`SELECT COUNT(*) AS total FROM questions ${whereSql}`)
+      .get(...params);
+
+    const rows = db
+      .prepare(
+        `
+        SELECT id, category, difficulty, prompt, options_json, correct_index, explanation
+        FROM questions
+        ${whereSql}
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?
+      `
+      )
+      .all(...params, safeLimit, offset);
+
+    return {
+      items: rows.map(mapQuestionRow),
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
+  }
+
+  function createQuestion({ category, difficulty, prompt, options, correctIndex, explanation }) {
+    const info = db
+      .prepare(
+        `
+        INSERT INTO questions (category, difficulty, prompt, options_json, correct_index, explanation)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `
+      )
+      .run(
+        String(category).trim(),
+        Number(difficulty),
+        String(prompt).trim(),
+        JSON.stringify(options.map((o) => String(o).trim())),
+        Number(correctIndex),
+        String(explanation).trim()
+      );
+
+    const row = db
+      .prepare(
+        'SELECT id, category, difficulty, prompt, options_json, correct_index, explanation FROM questions WHERE id = ?'
+      )
+      .get(Number(info.lastInsertRowid));
+    return mapQuestionRow(row);
+  }
+
+  function updateQuestion(id, { category, difficulty, prompt, options, correctIndex, explanation }) {
+    const qId = Number(id);
+    const existing = db.prepare('SELECT id FROM questions WHERE id = ?').get(qId);
+    if (!existing) return null;
+
+    db.prepare(
+      `
+      UPDATE questions
+      SET category = ?, difficulty = ?, prompt = ?, options_json = ?, correct_index = ?, explanation = ?
+      WHERE id = ?
+    `
+    ).run(
+      String(category).trim(),
+      Number(difficulty),
+      String(prompt).trim(),
+      JSON.stringify(options.map((o) => String(o).trim())),
+      Number(correctIndex),
+      String(explanation).trim(),
+      qId
+    );
+
+    const row = db
+      .prepare(
+        'SELECT id, category, difficulty, prompt, options_json, correct_index, explanation FROM questions WHERE id = ?'
+      )
+      .get(qId);
+    return mapQuestionRow(row);
+  }
+
+  function deleteQuestion(id) {
+    const qId = Number(id);
+    const existing = db.prepare('SELECT id FROM questions WHERE id = ?').get(qId);
+    if (!existing) return { deleted: false, reason: 'not_found' };
+
+    const used = db
+      .prepare('SELECT COUNT(*) AS count FROM match_rounds WHERE question_id = ?')
+      .get(qId);
+    if (used.count > 0) {
+      return { deleted: false, reason: 'in_use', matchRoundsCount: used.count };
+    }
+
+    db.prepare('DELETE FROM questions WHERE id = ?').run(qId);
+    return { deleted: true };
+  }
+
+  function listPlayersAdmin({ q = '', page = 1, limit = 25 } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 25));
+    const safePage = Math.max(1, Number(page) || 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const where = [];
+    const params = [];
+    const search = String(q || '').trim();
+    if (search) {
+      where.push('(p.username LIKE ? OR p.email LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const { total } = db
+      .prepare(`SELECT COUNT(*) AS total FROM players p ${whereSql}`)
+      .get(...params);
+
+    const items = db
+      .prepare(
+        `
+        SELECT
+          p.id,
+          p.username,
+          p.email,
+          p.avatar_url,
+          p.elo,
+          p.wins,
+          p.losses,
+          p.total_points,
+          p.created_at,
+          (SELECT COUNT(*) FROM match_players mp WHERE mp.player_id = p.id) AS matches_played,
+          (
+            SELECT COALESCE(MAX(mp.score), 0)
+            FROM match_players mp
+            JOIN matches m ON m.id = mp.match_id
+            WHERE mp.player_id = p.id AND m.mode = 'solo'
+          ) AS best_solo_score
+        FROM players p
+        ${whereSql}
+        ORDER BY p.elo DESC, p.wins DESC, p.id DESC
+        LIMIT ? OFFSET ?
+      `
+      )
+      .all(...params, safeLimit, offset);
+
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
+  }
+
+  function updatePlayerAdmin(id, updates = {}) {
+    const pId = Number(id);
+    const existing = db.prepare('SELECT * FROM players WHERE id = ?').get(pId);
+    if (!existing) return null;
+
+    const username =
+      updates.username !== undefined ? String(updates.username).trim() : existing.username;
+    const elo = updates.elo !== undefined ? Math.max(0, Math.round(Number(updates.elo))) : existing.elo;
+    const wins = updates.wins !== undefined ? Math.max(0, Math.round(Number(updates.wins))) : existing.wins;
+    const losses =
+      updates.losses !== undefined ? Math.max(0, Math.round(Number(updates.losses))) : existing.losses;
+    const totalPoints =
+      updates.total_points !== undefined
+        ? Math.max(0, Math.round(Number(updates.total_points)))
+        : existing.total_points;
+
+    db.prepare(
+      `
+      UPDATE players
+      SET username = ?, elo = ?, wins = ?, losses = ?, total_points = ?
+      WHERE id = ?
+    `
+    ).run(username, elo, wins, losses, totalPoints, pId);
+
+    return db
+      .prepare(
+        'SELECT id, username, email, avatar_url, elo, wins, losses, total_points, created_at FROM players WHERE id = ?'
+      )
+      .get(pId);
+  }
+
+  function resetPlayerStats(id) {
+    const pId = Number(id);
+    const existing = db.prepare('SELECT id FROM players WHERE id = ?').get(pId);
+    if (!existing) return null;
+
+    db.prepare('UPDATE players SET elo = 1000, wins = 0, losses = 0, total_points = 0 WHERE id = ?').run(
+      pId
+    );
+    return db
+      .prepare(
+        'SELECT id, username, email, avatar_url, elo, wins, losses, total_points, created_at FROM players WHERE id = ?'
+      )
+      .get(pId);
+  }
+
+  function deletePlayerAdmin(id) {
+    const pId = Number(id);
+    const existing = db.prepare('SELECT id FROM players WHERE id = ?').get(pId);
+    if (!existing) return false;
+    db.prepare('DELETE FROM players WHERE id = ?').run(pId);
+    return true;
+  }
+
+  function listMatchesAdmin({ mode = '', page = 1, limit = 20 } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const safePage = Math.max(1, Number(page) || 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const where = [];
+    const params = [];
+    const cleanMode = String(mode || '').trim();
+    if (cleanMode) {
+      where.push('m.mode = ?');
+      params.push(cleanMode);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const { total } = db
+      .prepare(`SELECT COUNT(*) AS total FROM matches m ${whereSql}`)
+      .get(...params);
+
+    const rows = db
+      .prepare(
+        `
+        SELECT
+          m.id,
+          m.mode,
+          m.theme,
+          m.status,
+          m.winner_id AS winnerId,
+          w.username AS winnerUsername,
+          m.created_at AS createdAt,
+          m.finished_at AS finishedAt
+        FROM matches m
+        LEFT JOIN players w ON w.id = m.winner_id
+        ${whereSql}
+        ORDER BY COALESCE(m.finished_at, m.created_at) DESC, m.rowid DESC
+        LIMIT ? OFFSET ?
+      `
+      )
+      .all(...params, safeLimit, offset);
+
+    const getMatchPlayers = db.prepare(`
+      SELECT
+        mp.player_id AS playerId,
+        COALESCE(p.username, 'Bot') AS username,
+        mp.score,
+        mp.final_rank AS finalRank,
+        mp.elo_delta AS eloDelta
+      FROM match_players mp
+      LEFT JOIN players p ON p.id = mp.player_id
+      WHERE mp.match_id = ?
+      ORDER BY mp.final_rank ASC
+    `);
+
+    const items = rows.map((m) => ({
+      ...m,
+      players: getMatchPlayers.all(m.id),
+    }));
+
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
+  }
+
   function close() {
     db.close();
   }
@@ -416,6 +781,16 @@ export function createRepository(dbPath) {
     getCategories,
     getQuestionsForMatch,
     recordMatch,
+    getAdminOverview,
+    listQuestionsAdmin,
+    createQuestion,
+    updateQuestion,
+    deleteQuestion,
+    listPlayersAdmin,
+    updatePlayerAdmin,
+    resetPlayerStats,
+    deletePlayerAdmin,
+    listMatchesAdmin,
     close,
   };
 }

@@ -10,7 +10,7 @@ Jogo competitivo de trivia **PvP e Single-Player** inspirado no estilo *Show do 
   - **Duelo 1v1 Rápido** (melhor de 5 rodadas com ranking ELO)
   - **Eliminação (4 a 8 jogadores)** (estilo Battle Royale)
   - **Temático / Sazonal** (partidas focadas em uma categoria)
-  - **Solo — Escada do Milhão** (7 rodadas crescentes até R$ 1.000.000, checkpoint na 4ª rodada, opção *Parar e Garantir* e ranking de Recordes Solo)
+  - **Solo — Escada do Milhão** (12 rodadas crescentes até R$ 1.000.000, checkpoints na 4ª e 8ª rodadas, opção *Parar e Garantir* e ranking de Recordes Solo)
 - **Ajudas Táticas:**
   - **Ofensivas (PvP):** *Bloqueio / Névoa* (oculta alternativa e reduz tempo do rival) e *Roubo de Turno / Pressão* (trava ajudas do rival)
   - **Defensivas / Clássicas:** *Escudo*, *Cartas* e *Universitários*
