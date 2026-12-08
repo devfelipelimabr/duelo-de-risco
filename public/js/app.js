@@ -81,6 +81,31 @@ const DEFAULT_SOLO_LADDER = [
   { round: 12, basePoints: 1000000, label: 'R$ 1.000.000', isDecisive: true },
 ];
 
+const MAX_BANNED_CATEGORIES = 2;
+const BANNED_CATEGORIES_STORAGE_KEY = 'ddr_banned_categories';
+
+function loadBannedCategories() {
+  try {
+    const raw = window.localStorage.getItem(BANNED_CATEGORIES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.map((c) => String(c || '').trim()).filter(Boolean))].slice(
+      0,
+      MAX_BANNED_CATEGORIES
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveBannedCategories(list) {
+  try {
+    window.localStorage.setItem(BANNED_CATEGORIES_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const state = {
   ws: null,
   wsConnected: false,
@@ -89,6 +114,7 @@ const state = {
   isAdmin: false,
   selectedMode: 'duel_1v1',
   selectedTheme: '',
+  bannedCategories: loadBannedCategories(),
   leaderboardTab: 'pvp',
   inQueue: false,
   categories: [],
@@ -159,6 +185,10 @@ const els = {
   themePicker: $('theme-picker'),
   themePickerLabel: $('theme-picker-label'),
   selectTheme: $('select-theme'),
+  banCategoriesPicker: $('ban-categories-picker'),
+  banCategoriesCount: $('ban-categories-count'),
+  banCategoriesChips: $('ban-categories-chips'),
+  btnClearBans: $('btn-clear-bans'),
   btnQueue: $('btn-queue'),
   btnCreateRoom: $('btn-create-room'),
   btnStartSolo: $('btn-start-solo'),
@@ -356,6 +386,7 @@ async function loadInitialCatalogs() {
     if (Array.isArray(categories) && categories.length > 0) {
       state.categories = categories;
       renderCategoryOptions();
+      renderBanChips();
     }
 
     if (abilities && typeof abilities === 'object') {
@@ -414,6 +445,63 @@ function renderCategoryOptions() {
   }
 }
 
+function renderBanChips() {
+  if (!els.banCategoriesPicker || !els.banCategoriesChips) return;
+
+  const isThemed = state.selectedMode === 'themed';
+  const isSoloSingleTheme = state.selectedMode === 'solo' && Boolean(state.selectedTheme);
+  const shouldHide = isThemed || isSoloSingleTheme;
+  els.banCategoriesPicker.classList.toggle('hidden', shouldHide);
+
+  const categoryNames = state.categories
+    .map((c) => (typeof c === 'string' ? c : c?.category))
+    .filter(Boolean);
+
+  const validSet = new Set(categoryNames);
+  if (validSet.size > 0) {
+    const filtered = state.bannedCategories.filter((c) => validSet.has(c)).slice(0, MAX_BANNED_CATEGORIES);
+    if (filtered.length !== state.bannedCategories.length) {
+      state.bannedCategories = filtered;
+      saveBannedCategories(filtered);
+    }
+  }
+
+  if (els.banCategoriesCount) {
+    els.banCategoriesCount.textContent = `(${state.bannedCategories.length}/${MAX_BANNED_CATEGORIES})`;
+  }
+  if (els.btnClearBans) {
+    els.btnClearBans.classList.toggle('hidden', state.bannedCategories.length === 0);
+  }
+
+  if (!categoryNames.length) {
+    els.banCategoriesChips.innerHTML = '';
+    return;
+  }
+
+  els.banCategoriesChips.innerHTML = categoryNames
+    .map((cat) => {
+      const banned = state.bannedCategories.includes(cat);
+      return `
+        <button
+          type="button"
+          class="ban-chip ${banned ? 'banned' : ''}"
+          data-ban-category="${escapeHtml(cat)}"
+          aria-pressed="${String(banned)}"
+        >
+          <span>${banned ? '✕' : '○'}</span>
+          <span>${escapeHtml(cat)}</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function getActiveExcludedCategories() {
+  if (state.selectedMode === 'themed') return [];
+  if (state.selectedMode === 'solo' && state.selectedTheme) return [];
+  return [...state.bannedCategories];
+}
+
 function updateLobbyModeUI() {
   const isSolo = state.selectedMode === 'solo';
   const isThemed = state.selectedMode === 'themed';
@@ -433,6 +521,7 @@ function updateLobbyModeUI() {
   }
 
   renderCategoryOptions();
+  renderBanChips();
 }
 
 async function refreshMyTopScores() {
@@ -902,9 +991,12 @@ function renderRoomLobby(room) {
   const isHost = !room.hostId || (state.player && room.hostId === state.player.id);
 
   els.roomModeTitle.textContent = modeInfo.name || MODE_LABELS[room.mode] || room.mode;
+  const bannedList = Array.isArray(room.excludedCategories) ? room.excludedCategories : [];
   els.roomThemeSubtitle.textContent = room.theme
     ? `Categoria: ${room.theme}`
-    : 'Todas as categorias • Curva de dificuldade 1 a 5';
+    : bannedList.length > 0
+      ? `🚫 Banidas: ${bannedList.join(', ')} • Curva de dificuldade 1 a 5`
+      : 'Todas as categorias • Curva de dificuldade 1 a 5';
   els.roomCodeValue.textContent = room.code || '----';
   els.roomPlayerCount.textContent = players.length;
   els.roomPlayerMax.textContent = maxPlayers;
@@ -1715,7 +1807,40 @@ function bindEvents() {
 
   els.selectTheme.addEventListener('change', () => {
     state.selectedTheme = els.selectTheme.value;
+    renderBanChips();
   });
+
+  if (els.banCategoriesChips) {
+    els.banCategoriesChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ban-category]');
+      if (!btn) return;
+      const cat = btn.dataset.banCategory;
+      if (!cat) return;
+      sound.click();
+
+      const idx = state.bannedCategories.indexOf(cat);
+      if (idx !== -1) {
+        state.bannedCategories.splice(idx, 1);
+      } else {
+        if (state.bannedCategories.length >= MAX_BANNED_CATEGORIES) {
+          showToast(`Você pode banir no máximo ${MAX_BANNED_CATEGORIES} categorias.`, 'info');
+          return;
+        }
+        state.bannedCategories.push(cat);
+      }
+      saveBannedCategories(state.bannedCategories);
+      renderBanChips();
+    });
+  }
+
+  if (els.btnClearBans) {
+    els.btnClearBans.addEventListener('click', () => {
+      sound.click();
+      state.bannedCategories = [];
+      saveBannedCategories([]);
+      renderBanChips();
+    });
+  }
 
   // Start Solo Match
   els.btnStartSolo.addEventListener('click', () => {
@@ -1724,6 +1849,7 @@ function bindEvents() {
     wsSend({
       type: 'start_solo',
       theme: state.selectedTheme || null,
+      excludedCategories: getActiveExcludedCategories(),
     });
   });
 
@@ -1735,6 +1861,7 @@ function bindEvents() {
       type: 'queue_join',
       mode: state.selectedMode,
       theme: state.selectedMode === 'themed' ? state.selectedTheme || null : null,
+      excludedCategories: getActiveExcludedCategories(),
     });
   });
 
@@ -1751,6 +1878,7 @@ function bindEvents() {
       type: 'create_room',
       mode: state.selectedMode,
       theme: state.selectedMode === 'themed' ? state.selectedTheme || null : null,
+      excludedCategories: getActiveExcludedCategories(),
     });
   });
 
@@ -1764,7 +1892,7 @@ function bindEvents() {
       return;
     }
     sound.click();
-    wsSend({ type: 'join_room', code });
+    wsSend({ type: 'join_room', code, excludedCategories: getActiveExcludedCategories() });
   });
 
   // Join from Public Rooms list
@@ -1773,7 +1901,11 @@ function bindEvents() {
     if (!btn) return;
     if (!ensureAuthenticated()) return;
     sound.click();
-    wsSend({ type: 'join_room', code: btn.dataset.joinCode });
+    wsSend({
+      type: 'join_room',
+      code: btn.dataset.joinCode,
+      excludedCategories: getActiveExcludedCategories(),
+    });
   });
 
   els.btnRefreshRooms.addEventListener('click', () => {
@@ -1948,6 +2080,7 @@ function bindEvents() {
     wsSend({
       type: 'start_solo',
       theme,
+      excludedCategories: theme ? [] : [...state.bannedCategories],
     });
   });
 

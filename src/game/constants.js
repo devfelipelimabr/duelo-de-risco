@@ -83,6 +83,8 @@ export const ABILITIES = {
 
 export const ABILITY_LIST = Object.values(ABILITIES);
 export const MAX_LOADOUT_SIZE = 3;
+export const MAX_BANNED_CATEGORIES = 2;
+export const MIN_ACTIVE_CATEGORIES = 2;
 export const DEFAULT_LOADOUT = ['escudo', 'cartas', 'nevoa'];
 export const SOLO_DEFAULT_LOADOUT = ['escudo', 'cartas', 'universitarios'];
 

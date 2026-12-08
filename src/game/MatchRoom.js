@@ -5,7 +5,9 @@ import {
   BOT_PROFILES,
   DEFAULT_LOADOUT,
   DEFAULT_TIMERS,
+  MAX_BANNED_CATEGORIES,
   MAX_LOADOUT_SIZE,
+  MIN_ACTIVE_CATEGORIES,
   MODES,
   SOLO_DEFAULT_LOADOUT,
   SOLO_LADDER,
@@ -94,6 +96,8 @@ export class MatchRoom {
     this.finishedAt = null;
 
     this.players = new Map();
+    this.playerBans = new Map(); // playerId -> string[]
+    this.excludedCategories = [];
     this.questions = [];
     this.roundState = null;
     this.roundHistory = [];
@@ -148,13 +152,65 @@ export class MatchRoom {
     this.onEvent(this, event);
   }
 
-  addPlayer(player) {
+  _sanitizePlayerBans(rawBans) {
+    if (!Array.isArray(rawBans)) return [];
+    const validCategories = new Set(
+      (this.repository?.getCategories?.() || []).map((c) => (typeof c === 'string' ? c : c.category))
+    );
+    const unique = [];
+    for (const item of rawBans) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      if (validCategories.size > 0 && !validCategories.has(clean)) continue;
+      if (!unique.includes(clean)) {
+        unique.push(clean);
+      }
+      if (unique.length >= MAX_BANNED_CATEGORIES) break;
+    }
+    return unique;
+  }
+
+  _recomputeExcludedCategories() {
+    if (this.theme) {
+      this.excludedCategories = [];
+      return;
+    }
+    const allCategories = (this.repository?.getCategories?.() || []).map((c) =>
+      typeof c === 'string' ? c : c.category
+    );
+    const maxExcludable = Math.max(0, allCategories.length - MIN_ACTIVE_CATEGORIES);
+    if (maxExcludable === 0) {
+      this.excludedCategories = [];
+      return;
+    }
+
+    const voteCounts = new Map();
+    for (const [pid, bans] of this.playerBans.entries()) {
+      if (!this.players.has(pid)) continue;
+      for (const cat of bans) {
+        voteCounts.set(cat, (voteCounts.get(cat) || 0) + 1);
+      }
+    }
+
+    const sorted = [...voteCounts.entries()].sort((a, b) => {
+      if (b[1] !== a[1]) return b[1] - a[1];
+      return a[0].localeCompare(b[0], 'pt-BR');
+    });
+
+    this.excludedCategories = sorted.slice(0, maxExcludable).map(([cat]) => cat);
+  }
+
+  addPlayer(player, { excludedCategories = [] } = {}) {
     if (this.phase !== 'lobby') {
       return { ok: false, error: 'A partida já foi iniciada.' };
     }
     if (this.players.has(player.id)) {
       const existing = this.players.get(player.id);
       existing.connected = true;
+      if (Array.isArray(excludedCategories) && excludedCategories.length > 0) {
+        this.playerBans.set(player.id, this._sanitizePlayerBans(excludedCategories));
+        this._recomputeExcludedCategories();
+      }
       return { ok: true, player: existing };
     }
     if (this.players.size >= this.modeConfig.maxPlayers) {
@@ -184,6 +240,13 @@ export class MatchRoom {
     };
 
     this.players.set(state.id, state);
+    if (!state.isBot) {
+      const cleanBans = this._sanitizePlayerBans(excludedCategories);
+      if (cleanBans.length > 0) {
+        this.playerBans.set(state.id, cleanBans);
+      }
+      this._recomputeExcludedCategories();
+    }
     if (this.hostId === null && !state.isBot) {
       this.hostId = state.id;
     }
@@ -223,6 +286,8 @@ export class MatchRoom {
 
     if (this.phase === 'lobby') {
       this.players.delete(playerId);
+      this.playerBans.delete(playerId);
+      this._recomputeExcludedCategories();
       if (this.hostId === playerId) {
         const nextHuman = [...this.players.values()].find((p) => !p.isBot);
         this.hostId = nextHuman ? nextHuman.id : null;
@@ -323,8 +388,10 @@ export class MatchRoom {
       };
     }
 
+    this._recomputeExcludedCategories();
     const questions = this.repository.getQuestionsForMatch({
       category: this.theme || null,
+      excludedCategories: this.theme ? [] : this.excludedCategories,
       count: this.totalRounds,
     });
 
@@ -1277,6 +1344,7 @@ export class MatchRoom {
       mode: this.mode,
       modeInfo: this.modeConfig,
       theme: this.theme,
+      excludedCategories: [...this.excludedCategories],
       hostId: this.hostId,
       phase: this.phase,
       currentRound: this.currentRound,

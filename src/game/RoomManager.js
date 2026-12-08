@@ -147,7 +147,10 @@ export function createRoomManager(repository, options = {}) {
     return room;
   }
 
-  function createRoom(player, { mode = 'duel_1v1', theme = null, totalRounds = null, timers = {} } = {}) {
+  function createRoom(
+    player,
+    { mode = 'duel_1v1', theme = null, totalRounds = null, excludedCategories = [], timers = {} } = {}
+  ) {
     if (!MODES[mode]) {
       return { ok: false, error: `Modo inválido: ${mode}` };
     }
@@ -162,7 +165,7 @@ export function createRoomManager(repository, options = {}) {
       timers,
     });
 
-    const addRes = room.addPlayer(player);
+    const addRes = room.addPlayer(player, { excludedCategories });
     if (!addRes.ok) {
       room.destroy();
       rooms.delete(room.id);
@@ -180,7 +183,7 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function joinRoomByCode(player, code) {
+  function joinRoomByCode(player, code, { excludedCategories = [] } = {}) {
     if (!code || typeof code !== 'string') {
       return { ok: false, error: 'Código de sala inválido.' };
     }
@@ -200,7 +203,7 @@ export function createRoomManager(repository, options = {}) {
       cleanupPlayerPreviousRoom(player.id);
     }
 
-    const addRes = room.addPlayer(player);
+    const addRes = room.addPlayer(player, { excludedCategories });
     if (!addRes.ok) {
       return addRes;
     }
@@ -215,7 +218,7 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function joinQueue(player, { mode = 'duel_1v1', theme = null } = {}) {
+  function joinQueue(player, { mode = 'duel_1v1', theme = null, excludedCategories = [] } = {}) {
     const modeConfig = MODES[mode];
     if (!modeConfig) {
       return { ok: false, error: `Modo inválido: ${mode}` };
@@ -229,7 +232,13 @@ export function createRoomManager(repository, options = {}) {
       queues.set(queueKey, []);
     }
     const queue = queues.get(queueKey);
-    queue.push({ player, mode, theme: theme || null, joinedAt: Date.now() });
+    queue.push({
+      player,
+      mode,
+      theme: theme || null,
+      excludedCategories: Array.isArray(excludedCategories) ? excludedCategories : [],
+      joinedAt: Date.now(),
+    });
 
     if (queue.length >= modeConfig.minPlayers) {
       const matchedEntries = queue.splice(0, modeConfig.minPlayers);
@@ -244,7 +253,7 @@ export function createRoomManager(repository, options = {}) {
       });
 
       for (const entry of matchedEntries) {
-        room.addPlayer(entry.player);
+        room.addPlayer(entry.player, { excludedCategories: entry.excludedCategories });
         playerRoomMap.set(entry.player.id, room.id);
       }
 
@@ -255,6 +264,7 @@ export function createRoomManager(repository, options = {}) {
           code: room.code,
           mode: room.mode,
           theme: room.theme,
+          excludedCategories: [...room.excludedCategories],
         });
       }
 
@@ -312,7 +322,10 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function startSolo(player, { theme = null, totalRounds = null, timers = {} } = {}) {
+  function startSolo(
+    player,
+    { theme = null, totalRounds = null, excludedCategories = [], timers = {} } = {}
+  ) {
     removeFromAllQueues(player.id);
     cleanupPlayerPreviousRoom(player.id);
 
@@ -325,7 +338,7 @@ export function createRoomManager(repository, options = {}) {
       timers,
     });
 
-    const addRes = room.addPlayer(player);
+    const addRes = room.addPlayer(player, { excludedCategories });
     if (!addRes.ok) {
       room.destroy();
       rooms.delete(room.id);

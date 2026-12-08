@@ -193,6 +193,15 @@
               </select>
             </div>
 
+            <!-- Ban Categories Picker (up to 2 excluded categories, persisted in localStorage) -->
+            <div id="ban-categories-picker" class="ban-categories-picker">
+              <div class="ban-categories-head">
+                <span class="ban-categories-title">🚫 Banir Categorias <strong id="ban-categories-count">(0/2)</strong></span>
+                <button id="btn-clear-bans" class="btn-clear-bans hidden" type="button">Limpar</button>
+              </div>
+              <div id="ban-categories-chips" class="ban-categories-chips" role="group" aria-label="Banir até 2 categorias"></div>
+            </div>
+
             <!-- Primary Match Actions -->
             <div class="lobby-actions">
               <button id="btn-queue" class="btn btn-cyan btn-lg" type="button">

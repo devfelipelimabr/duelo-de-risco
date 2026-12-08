@@ -232,6 +232,7 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
             result = roomManager.joinQueue(authedPlayer, {
               mode: msg.mode,
               theme: msg.theme,
+              excludedCategories: msg.excludedCategories,
             });
             break;
 
@@ -244,11 +245,14 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
               mode: msg.mode,
               theme: msg.theme,
               totalRounds: msg.totalRounds,
+              excludedCategories: msg.excludedCategories,
             });
             break;
 
           case 'join_room':
-            result = roomManager.joinRoomByCode(authedPlayer, msg.code);
+            result = roomManager.joinRoomByCode(authedPlayer, msg.code, {
+              excludedCategories: msg.excludedCategories,
+            });
             break;
 
           case 'add_bot': {
@@ -258,7 +262,10 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
           }
 
           case 'start_solo':
-            result = roomManager.startSolo(authedPlayer, { theme: msg.theme });
+            result = roomManager.startSolo(authedPlayer, {
+              theme: msg.theme,
+              excludedCategories: msg.excludedCategories,
+            });
             break;
 
           default:

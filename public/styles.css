@@ -3096,3 +3096,90 @@ body {
 .safe-exit-actions .btn {
   width: 100%;
 }
+
+/* Ban Categories Picker (up to 2 excluded categories) */
+.ban-categories-picker {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.ban-categories-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ban-categories-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ban-categories-title strong {
+  font-family: var(--font-mono);
+  color: var(--gold-bright);
+}
+
+.btn-clear-bans {
+  border: 0;
+  background: transparent;
+  color: var(--cyan);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.btn-clear-bans:hover {
+  background: rgba(0, 229, 255, 0.12);
+}
+
+.ban-categories-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ban-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.ban-chip:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--text-primary);
+}
+
+.ban-chip.banned {
+  background: rgba(255, 59, 92, 0.16);
+  border-color: rgba(255, 59, 92, 0.58);
+  color: #ff99ab;
+  text-decoration: line-through;
+}
+
+@media (max-width: 680px) {
+  .ban-chip {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+}

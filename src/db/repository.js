@@ -236,20 +236,35 @@ export function createRepository(dbPath) {
       .all();
   }
 
-  function getQuestionsForMatch({ category = null, count = 5 } = {}) {
+  function getQuestionsForMatch({ category = null, excludedCategories = [], count = 5 } = {}) {
     const targetCount = Math.max(1, Number(count) || 5);
     const normalizedCategory =
       category && !['all', 'todas', 'aleatorio', 'aleatório'].includes(String(category).trim().toLowerCase())
         ? String(category).trim()
         : null;
 
-    const primaryRows = normalizedCategory
-      ? db.prepare('SELECT * FROM questions WHERE category = ?').all(normalizedCategory)
-      : db.prepare('SELECT * FROM questions').all();
-
-    const fallbackRows = normalizedCategory
-      ? db.prepare('SELECT * FROM questions WHERE category != ?').all(normalizedCategory)
+    const cleanExcluded = Array.isArray(excludedCategories)
+      ? [...new Set(excludedCategories.map((c) => String(c || '').trim()).filter(Boolean))]
       : [];
+
+    let primaryRows;
+    let fallbackRows;
+
+    if (normalizedCategory) {
+      primaryRows = db.prepare('SELECT * FROM questions WHERE category = ?').all(normalizedCategory);
+      fallbackRows = db.prepare('SELECT * FROM questions WHERE category != ?').all(normalizedCategory);
+    } else if (cleanExcluded.length > 0) {
+      const placeholders = cleanExcluded.map(() => '?').join(', ');
+      primaryRows = db
+        .prepare(`SELECT * FROM questions WHERE category NOT IN (${placeholders})`)
+        .all(...cleanExcluded);
+      fallbackRows = db
+        .prepare(`SELECT * FROM questions WHERE category IN (${placeholders})`)
+        .all(...cleanExcluded);
+    } else {
+      primaryRows = db.prepare('SELECT * FROM questions').all();
+      fallbackRows = [];
+    }
 
     const primaryPool = shuffleInPlace([...primaryRows]);
     const fallbackPool = shuffleInPlace([...fallbackRows]);

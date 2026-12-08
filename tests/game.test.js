@@ -1511,3 +1511,101 @@ test('Safe Exit: preserves accumulated score & Top 5 in Solo and finishes cleanl
     await appServer.stop();
   }
 });
+
+// ============================================================================
+// 12. Category Banning (up to 2 per player, combined in PvP, min 2 active)
+// ============================================================================
+test('Category Banning: excludes up to 2 banned categories in Solo and combines bans with min 2 active in PvP', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: { ...FAST_TIMERS, roundTimeMs: 4000, roundResultMs: 60 },
+  });
+  const { wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await c1.connect();
+    await c2.connect();
+
+    c1.send({ type: 'auth', username: 'BannerOne' });
+    await c1.waitFor((m) => m.type === 'auth_ok');
+    c2.send({ type: 'auth', username: 'BannerTwo' });
+    await c2.waitFor((m) => m.type === 'auth_ok');
+
+    // A) Solo mode: send 3 bans -> capped to first 2 ('Games', 'História'), 0 questions from those 2
+    let cursor = c1.messages.length;
+    c1.send({
+      type: 'start_solo',
+      excludedCategories: ['Games', 'História', 'Ciência'],
+    });
+    const soloR1 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 1,
+      cursor,
+      3000,
+      'solo banned categories r1'
+    );
+    assert.deepEqual(soloR1.state.excludedCategories, ['Games', 'História']);
+    const soloRoom = appServer.roomManager.getRoom(soloR1.state.roomId);
+    assert.equal(soloRoom.questions.length, 12);
+    assert.ok(
+      soloRoom.questions.every((q) => !['Games', 'História'].includes(q.category)),
+      'Solo questions must exclude banned categories'
+    );
+    c1.send({ type: 'leave_room', roomId: soloR1.state.roomId });
+
+    // B) PvP Matchmaking 1v1: combines both players' bans (2 + 2 = 4 banned, 2 active remain)
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      excludedCategories: ['Games', 'História'],
+    });
+    c2.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      excludedCategories: ['Ciência', 'Geografia'],
+    });
+
+    const matchMsg = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.mode === 'duel_1v1' && m.state.phase === 'prep',
+      cursor,
+      3000,
+      'pvp combined bans prep'
+    );
+    assert.equal(matchMsg.state.excludedCategories.length, 4);
+    const pvpRoom = appServer.roomManager.getRoom(matchMsg.state.roomId);
+    assert.ok(
+      pvpRoom.questions.every((q) => ['Conhecimentos Gerais', 'Cultura Pop'].includes(q.category)),
+      'PvP 1v1 must only serve questions from the 2 remaining non-banned categories'
+    );
+
+    // C) Conflict resolution: 4 players ban all 6 categories -> at most 4 excluded (min 2 active)
+    const pA = appServer.repository.getOrCreatePlayer('ElimBanA');
+    const pB = appServer.repository.getOrCreatePlayer('ElimBanB');
+    const pC = appServer.repository.getOrCreatePlayer('ElimBanC');
+    const pD = appServer.repository.getOrCreatePlayer('ElimBanD');
+    const created = appServer.roomManager.createRoom(pA, {
+      mode: 'elimination',
+      excludedCategories: ['Games', 'História'],
+    });
+    appServer.roomManager.joinRoomByCode(pB, created.code, {
+      excludedCategories: ['Ciência', 'Geografia'],
+    });
+    appServer.roomManager.joinRoomByCode(pC, created.code, {
+      excludedCategories: ['Cultura Pop', 'Conhecimentos Gerais'],
+    });
+    appServer.roomManager.joinRoomByCode(pD, created.code, {
+      excludedCategories: ['Games', 'Ciência'],
+    });
+    assert.equal(created.room.excludedCategories.length, 4);
+    assert.ok(created.room.excludedCategories.includes('Games'), 'Most-voted ban Games must be excluded');
+    assert.ok(created.room.excludedCategories.includes('Ciência'), 'Most-voted ban Ciência must be excluded');
+  } finally {
+    await c1.close();
+    await c2.close();
+    await appServer.stop();
+  }
+});
