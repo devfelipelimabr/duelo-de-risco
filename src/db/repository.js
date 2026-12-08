@@ -276,10 +276,20 @@ export function createRepository(dbPath) {
       return chosen;
     };
 
+    const shuffleQuestionOptions = (q) => {
+      const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
+      shuffleInPlace(indexed);
+      return {
+        ...q,
+        options: indexed.map((item) => item.text),
+        correctIndex: indexed.findIndex((item) => item.isCorrect),
+      };
+    };
+
     for (const targetDiff of curve) {
       const chosen = pickBest(primaryPool, targetDiff) || pickBest(fallbackPool, targetDiff);
       if (chosen) {
-        selected.push(mapQuestionRow(chosen));
+        selected.push(shuffleQuestionOptions(mapQuestionRow(chosen)));
       }
     }
 

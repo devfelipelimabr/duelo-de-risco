@@ -1,5 +1,6 @@
 import { EXTRA_SEED_QUESTIONS } from './seedQuestionsExtra.js';
 import { PACK3_SEED_QUESTIONS } from './seedQuestionsPack3.js';
+import { PACK4_SEED_QUESTIONS } from './seedQuestionsPack4.js';
 
 export const CATEGORIES = [
   'Conhecimentos Gerais',
@@ -834,11 +835,30 @@ const BASE_SEED_QUESTIONS = [
   },
 ];
 
-export const SEED_QUESTIONS = [
+function balanceSeedOptions(questions) {
+  return questions.map((q, idx) => {
+    const targetIdx = idx % 4;
+    if (q.correctIndex === targetIdx) {
+      return { ...q, options: [...q.options] };
+    }
+    const options = [...q.options];
+    const tmp = options[targetIdx];
+    options[targetIdx] = options[q.correctIndex];
+    options[q.correctIndex] = tmp;
+    return {
+      ...q,
+      options,
+      correctIndex: targetIdx,
+    };
+  });
+}
+
+export const SEED_QUESTIONS = balanceSeedOptions([
   ...BASE_SEED_QUESTIONS,
   ...EXTRA_SEED_QUESTIONS,
   ...PACK3_SEED_QUESTIONS,
-];
+  ...PACK4_SEED_QUESTIONS,
+]);
 
 export function seedQuestions(db) {
   const insert = db.prepare(`
