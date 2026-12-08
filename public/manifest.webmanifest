@@ -1,0 +1,33 @@
+{
+  "name": "Duelo de Risco — Arena PvP & Solo",
+  "short_name": "Duelo de Risco",
+  "description": "Jogo de trivia PvP e Solo em tempo real com ajudas táticas, escada do milhão e ranking ELO.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070b1a",
+  "theme_color": "#070b1a",
+  "lang": "pt-BR",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

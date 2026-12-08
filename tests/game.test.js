@@ -1,0 +1,1169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+import { createRepository } from '../src/db/repository.js';
+import { MatchRoom } from '../src/game/MatchRoom.js';
+import { createAppServer } from '../src/server.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+const FAST_TIMERS = {
+  prepMs: 600,
+  roundTimeMs: 1200,
+  abilityWindowMs: 800,
+  roundResultMs: 80,
+  decisiveChoiceMs: 600,
+  botPrepDelayMs: 15,
+  botAbilityDelayMs: 25,
+  botMinThinkMs: 40,
+  botMaxThinkMs: 100,
+  botDecisiveDelayMs: 15,
+};
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+class WsTestClient {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.ws = null;
+    this.messages = [];
+    this.waiters = [];
+  }
+
+  connect() {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl);
+      this.ws = ws;
+      ws.once('open', () => resolve(this));
+      ws.once('error', reject);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString('utf8'));
+        this.messages.push(msg);
+        for (let i = this.waiters.length - 1; i >= 0; i -= 1) {
+          const waiter = this.waiters[i];
+          if (waiter.predicate(msg)) {
+            clearTimeout(waiter.timer);
+            this.waiters.splice(i, 1);
+            waiter.resolve(msg);
+          }
+        }
+      });
+    });
+  }
+
+  send(payload) {
+    this.ws.send(JSON.stringify(payload));
+  }
+
+  waitFor(predicate, timeoutMs = 4000, label = 'message') {
+    const existing = this.messages.find(predicate);
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.waiters.findIndex((w) => w.timer === timer);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for ${label}`));
+      }, timeoutMs);
+      this.waiters.push({ predicate, resolve, timer });
+    });
+  }
+
+  waitForNext(predicate, fromIndex = this.messages.length, timeoutMs = 4000, label = 'next message') {
+    for (let i = fromIndex; i < this.messages.length; i += 1) {
+      if (predicate(this.messages[i])) {
+        return Promise.resolve(this.messages[i]);
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.waiters.findIndex((w) => w.timer === timer);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for ${label}`));
+      }, timeoutMs);
+      this.waiters.push({ predicate, resolve, timer });
+    });
+  }
+
+  latestRoomState() {
+    for (let i = this.messages.length - 1; i >= 0; i -= 1) {
+      if (this.messages[i].type === 'room_state') {
+        return this.messages[i].state;
+      }
+    }
+    return null;
+  }
+
+  close() {
+    return new Promise((resolve) => {
+      if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+        resolve();
+        return;
+      }
+      this.ws.once('close', () => resolve());
+      this.ws.close();
+    });
+  }
+}
+
+function assertNoSecretKeys(obj, pathPrefix = 'root') {
+  if (!obj || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) {
+    obj.forEach((item, idx) => assertNoSecretKeys(item, `${pathPrefix}[${idx}]`));
+    return;
+  }
+  for (const [key, value] of Object.entries(obj)) {
+    assert.notEqual(key, 'correctIndex', `Secret key "correctIndex" leaked at ${pathPrefix}.${key}`);
+    assert.notEqual(key, 'correct_index', `Secret key "correct_index" leaked at ${pathPrefix}.${key}`);
+    assert.notEqual(key, 'explanation', `Secret key "explanation" leaked at ${pathPrefix}.${key}`);
+    assertNoSecretKeys(value, `${pathPrefix}.${key}`);
+  }
+}
+
+// ============================================================================
+// 1. SQLite Schema & Seeded Question Bank
+// ============================================================================
+test('SQLite schema, 90+ Portuguese questions across 6 categories & difficulties 1-5, and difficulty curve', () => {
+  const repo = createRepository(':memory:');
+  try {
+    repo.initDb();
+
+    // Verify all 5 required tables exist
+    const tables = repo.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((r) => r.name);
+
+    for (const expectedTable of ['players', 'questions', 'matches', 'match_players', 'match_rounds']) {
+      assert.ok(tables.includes(expectedTable), `Missing SQLite table: ${expectedTable}`);
+    }
+
+    // Verify 90+ seeded questions across all 6 categories
+    const categories = repo.getCategories();
+    const expectedCategories = [
+      'Ciência',
+      'Conhecimentos Gerais',
+      'Cultura Pop',
+      'Games',
+      'Geografia',
+      'História',
+    ];
+    assert.equal(categories.length, 6, 'Expected exactly 6 categories');
+    const totalQuestions = categories.reduce((sum, c) => sum + c.count, 0);
+    assert.ok(totalQuestions >= 90, `Expected at least 90 questions, got ${totalQuestions}`);
+
+    for (const cat of expectedCategories) {
+      const entry = categories.find((c) => c.category === cat);
+      assert.ok(entry && entry.count >= 15, `Category "${cat}" should have >= 15 questions`);
+
+      // Verify difficulties 1..5 all present in each category
+      const diffs = repo.db
+        .prepare('SELECT DISTINCT difficulty FROM questions WHERE category = ? ORDER BY difficulty ASC')
+        .all(cat)
+        .map((r) => r.difficulty);
+      assert.deepEqual(diffs, [1, 2, 3, 4, 5], `Category "${cat}" missing difficulty levels`);
+    }
+
+    // Verify question structure integrity
+    const allRows = repo.db.prepare('SELECT * FROM questions').all();
+    for (const row of allRows) {
+      const options = JSON.parse(row.options_json);
+      assert.equal(options.length, 4, `Question ${row.id} must have 4 options`);
+      assert.ok(row.correct_index >= 0 && row.correct_index <= 3, `Invalid correct_index on question ${row.id}`);
+      assert.ok(typeof row.explanation === 'string' && row.explanation.trim().length > 5);
+    }
+
+    // Verify difficulty curve ordering (5 questions: 1 -> 5, distinct IDs)
+    const matchQuestions = repo.getQuestionsForMatch({ count: 5 });
+    assert.equal(matchQuestions.length, 5);
+    const ids = new Set(matchQuestions.map((q) => q.id));
+    assert.equal(ids.size, 5, 'Match questions must be distinct');
+    for (let i = 1; i < matchQuestions.length; i += 1) {
+      assert.ok(
+        matchQuestions[i].difficulty >= matchQuestions[i - 1].difficulty,
+        'Questions must follow non-decreasing difficulty curve'
+      );
+    }
+    assert.equal(matchQuestions[0].difficulty, 1);
+    assert.equal(matchQuestions[matchQuestions.length - 1].difficulty, 5);
+
+    // Verify themed selection filters by category
+    const gamesQuestions = repo.getQuestionsForMatch({ category: 'Games', count: 5 });
+    assert.equal(gamesQuestions.length, 5);
+    assert.ok(gamesQuestions.every((q) => q.category === 'Games'));
+  } finally {
+    repo.close();
+  }
+});
+
+// ============================================================================
+// 2. Anti-Cheat & Server Deadline Enforcement
+// ============================================================================
+test('Anti-cheat: question phase WS room_state never leaks correctIndex/explanation and server enforces deadlines', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: {
+      ...FAST_TIMERS,
+      roundTimeMs: 220,
+      abilityWindowMs: 150,
+    },
+  });
+  const { wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await Promise.all([c1.connect(), c2.connect()]);
+
+    c1.send({ type: 'auth', username: 'AntiCheatA' });
+    c2.send({ type: 'auth', username: 'AntiCheatB' });
+    await Promise.all([
+      c1.waitFor((m) => m.type === 'auth_ok'),
+      c2.waitFor((m) => m.type === 'auth_ok'),
+    ]);
+
+    c1.send({ type: 'create_room', mode: 'duel_1v1', totalRounds: 2 });
+    const lobbyState = await c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'lobby');
+    const code = lobbyState.state.code;
+    const roomId = lobbyState.state.roomId;
+
+    c2.send({ type: 'join_room', code });
+    await c2.waitFor((m) => m.type === 'room_state' && m.state.players.length === 2);
+
+    c1.send({ type: 'start_match', roomId });
+    await Promise.all([
+      c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'prep'),
+      c2.waitFor((m) => m.type === 'room_state' && m.state.phase === 'prep'),
+    ]);
+
+    c1.send({ type: 'select_loadout', roomId, abilities: ['nevoa', 'escudo', 'cartas'] });
+    c2.send({ type: 'select_loadout', roomId, abilities: ['pressao', 'escudo', 'universitarios'] });
+
+    const [q1, q2] = await Promise.all([
+      c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'question'),
+      c2.waitFor((m) => m.type === 'room_state' && m.state.phase === 'question'),
+    ]);
+
+    // CRITICAL ANTI-CHEAT: recursive key audit on full room_state during question phase
+    assertNoSecretKeys(q1.state, 'c1.questionState');
+    assertNoSecretKeys(q2.state, 'c2.questionState');
+    assert.equal(q1.state.lastRoundResult, null);
+    assert.equal(q1.state.question.options.length, 4);
+
+    // Wait past the round deadline without answering, then attempt to submit late answer
+    await sleep(270);
+    const errIdx = c1.messages.length;
+    c1.send({ type: 'submit_answer', roomId, optionIndex: 0 });
+    const errMsg = await c1.waitForNext((m) => m.type === 'error', errIdx, 2000, 'deadline error');
+    assert.equal(errMsg.type, 'error');
+    assert.ok(typeof errMsg.message === 'string' && errMsg.message.length > 0);
+  } finally {
+    await Promise.all([c1.close(), c2.close()]);
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 3. Tactical Abilities (nevoa, pressao, escudo, cartas, universitarios)
+// ============================================================================
+test('Tactical abilities: nevoa, pressao, escudo (sabotage block + score protection), cartas, universitarios', () => {
+  const repo = createRepository(':memory:');
+  try {
+    repo.initDb();
+    const p1 = repo.getOrCreatePlayer('Tactician1');
+    const p2 = repo.getOrCreatePlayer('Tactician2');
+
+    const createActiveDuelRoom = (loadout1, loadout2) => {
+      const room = new MatchRoom({
+        code: 'TEST',
+        mode: 'duel_1v1',
+        totalRounds: 3,
+        hostId: p1.id,
+        repository: repo,
+        timers: {
+          prepMs: 5000,
+          roundTimeMs: 10000,
+          abilityWindowMs: 6000,
+          roundResultMs: 5000,
+          decisiveChoiceMs: 5000,
+        },
+      });
+      room.addPlayer(p1);
+      room.addPlayer(p2);
+      assert.equal(room.startMatch(p1.id).ok, true);
+      assert.equal(room.selectLoadout(p1.id, loadout1).ok, true);
+      assert.equal(room.selectLoadout(p2.id, loadout2).ok, true);
+      assert.equal(room.phase, 'question');
+      return room;
+    };
+
+    // --- 3A. nevoa + cartas + universitarios ---
+    {
+      const room = createActiveDuelRoom(
+        ['nevoa', 'cartas', 'universitarios'],
+        ['pressao', 'escudo', 'cartas']
+      );
+      try {
+        const beforeDeadlineP2 = room.getStateForPlayer(p2.id).roundEffects.effectiveDeadlineAt;
+        const nevoaRes = room.useAbility(p1.id, { abilityId: 'nevoa', targetId: p2.id });
+        assert.equal(nevoaRes.ok, true);
+        assert.equal(nevoaRes.blocked, false);
+
+        const p2Effects = room.getStateForPlayer(p2.id).roundEffects;
+        assert.ok(
+          Number.isInteger(p2Effects.fogHiddenIndex) && p2Effects.fogHiddenIndex >= 0 && p2Effects.fogHiddenIndex <= 3,
+          'nevoa must hide 1 option on target'
+        );
+        assert.ok(
+          p2Effects.effectiveDeadlineAt < beforeDeadlineP2 - 1000,
+          'nevoa must reduce opponent remaining time'
+        );
+
+        // Target cannot submit the fog-hidden option
+        const foggedSubmit = room.submitAnswer(p2.id, p2Effects.fogHiddenIndex);
+        assert.equal(foggedSubmit.ok, false);
+
+        // cartas eliminates 2 wrong options
+        const correctIdx = room.roundState.question.correctIndex;
+        const cartasRes = room.useAbility(p1.id, { abilityId: 'cartas' });
+        assert.equal(cartasRes.ok, true);
+        const p1EffectsAfterCartas = room.getStateForPlayer(p1.id).roundEffects;
+        assert.equal(p1EffectsAfterCartas.eliminatedOptions.length, 2);
+        assert.ok(!p1EffectsAfterCartas.eliminatedOptions.includes(correctIdx), 'cartas must never eliminate correct answer');
+
+        // universitarios returns poll percentages summing to 100
+        const univRes = room.useAbility(p1.id, { abilityId: 'universitarios' });
+        assert.equal(univRes.ok, true);
+        const poll = room.getStateForPlayer(p1.id).roundEffects.pollPercentages;
+        assert.ok(Array.isArray(poll) && poll.length === 4);
+        assert.equal(poll.reduce((a, b) => a + b, 0), 100);
+        assert.ok(poll[correctIdx] >= 40, 'universitarios poll should be biased toward correct answer');
+      } finally {
+        room.destroy();
+      }
+    }
+
+    // --- 3B. pressao locks opponent abilities ---
+    {
+      const room = createActiveDuelRoom(
+        ['pressao', 'escudo', 'cartas'],
+        ['nevoa', 'cartas', 'universitarios']
+      );
+      try {
+        const pressaoRes = room.useAbility(p1.id, { abilityId: 'pressao', targetId: p2.id });
+        assert.equal(pressaoRes.ok, true);
+        assert.equal(pressaoRes.blocked, false);
+
+        const p2Effects = room.getStateForPlayer(p2.id).roundEffects;
+        assert.equal(p2Effects.abilitiesLocked, true);
+        assert.equal(p2Effects.pressureApplied, true);
+
+        const blockedAbility = room.useAbility(p2.id, { abilityId: 'cartas' });
+        assert.equal(blockedAbility.ok, false, 'Opponent abilities must be locked by pressao');
+      } finally {
+        room.destroy();
+      }
+    }
+
+    // --- 3C. escudo blocks sabotage ---
+    {
+      const room = createActiveDuelRoom(
+        ['nevoa', 'pressao', 'cartas'],
+        ['escudo', 'cartas', 'universitarios']
+      );
+      try {
+        assert.equal(room.useAbility(p2.id, { abilityId: 'escudo' }).ok, true);
+        assert.equal(room.getStateForPlayer(p2.id).roundEffects.shieldActive, true);
+
+        const sabotageRes = room.useAbility(p1.id, { abilityId: 'nevoa', targetId: p2.id });
+        assert.equal(sabotageRes.ok, true);
+        assert.equal(sabotageRes.blocked, true, 'escudo must block incoming sabotage');
+
+        const p2Effects = room.getStateForPlayer(p2.id).roundEffects;
+        assert.equal(p2Effects.fogHiddenIndex, null);
+        assert.equal(p2Effects.shieldActive, false);
+      } finally {
+        room.destroy();
+      }
+    }
+
+    // --- 3D. escudo protects score on wrong answer ---
+    {
+      const room = createActiveDuelRoom(
+        ['escudo', 'cartas', 'universitarios'],
+        ['nevoa', 'pressao', 'cartas']
+      );
+      try {
+        // Give p1 an existing score so penalty would otherwise apply
+        room.players.get(p1.id).score = 5000;
+        const correctIdx = room.roundState.question.correctIndex;
+        const wrongIdx = (correctIdx + 1) % 4;
+
+        assert.equal(room.useAbility(p1.id, { abilityId: 'escudo' }).ok, true);
+        assert.equal(room.submitAnswer(p1.id, wrongIdx).ok, true);
+        assert.equal(room.submitAnswer(p2.id, correctIdx).ok, true);
+
+        assert.equal(room.phase, 'round_result');
+        const p1Result = room.lastRoundResult.results.find((r) => r.playerId === p1.id);
+        assert.equal(p1Result.isCorrect, false);
+        assert.equal(p1Result.shieldSaved, true, 'escudo should mark shieldSaved on wrong answer');
+        assert.equal(p1Result.scoreDelta, 0, 'escudo should prevent point loss on wrong answer');
+        assert.equal(p1Result.newScore, 5000);
+      } finally {
+        room.destroy();
+      }
+    }
+  } finally {
+    repo.close();
+  }
+});
+
+// ============================================================================
+// 4. Full 1v1 Duel E2E over HTTP + WebSocket + SQLite Persistence + Leaderboard
+// ============================================================================
+test('Full 1v1 Duel E2E over HTTP + WS with decisive_choice (risk vs guarantee) and SQLite/ELO persistence', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: FAST_TIMERS,
+  });
+  const { url, wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await Promise.all([c1.connect(), c2.connect()]);
+
+    c1.send({ type: 'auth', username: 'DuelAlpha' });
+    c2.send({ type: 'auth', username: 'DuelBeta' });
+    const [auth1, auth2] = await Promise.all([
+      c1.waitFor((m) => m.type === 'auth_ok'),
+      c2.waitFor((m) => m.type === 'auth_ok'),
+    ]);
+    assert.equal(auth1.player.elo, 1000);
+    assert.equal(auth2.player.elo, 1000);
+
+    // Create room (3 rounds -> rounds 1, 2, then decisive_choice before round 3)
+    c1.send({ type: 'create_room', mode: 'duel_1v1', totalRounds: 3 });
+    const lobby1 = await c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'lobby');
+    const { roomId, code } = lobby1.state;
+
+    // Join room by code
+    c2.send({ type: 'join_room', code });
+    await c2.waitFor((m) => m.type === 'room_state' && m.state.players.length === 2);
+
+    // Start match -> prep phase
+    c1.send({ type: 'start_match', roomId });
+    await Promise.all([
+      c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'prep'),
+      c2.waitFor((m) => m.type === 'room_state' && m.state.phase === 'prep'),
+    ]);
+
+    // Select loadouts
+    c1.send({ type: 'select_loadout', roomId, abilities: ['cartas', 'escudo', 'nevoa'] });
+    c2.send({ type: 'select_loadout', roomId, abilities: ['universitarios', 'pressao', 'escudo'] });
+
+    const room = appServer.roomManager.getRoom(roomId);
+
+    // Play rounds 1 and 2
+    for (let roundNum = 1; roundNum <= 2; roundNum += 1) {
+      const idx1 = c1.messages.length;
+      const idx2 = c2.messages.length;
+      await Promise.all([
+        c1.waitForNext(
+          (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === roundNum,
+          0
+        ),
+        c2.waitForNext(
+          (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === roundNum,
+          0
+        ),
+      ]);
+
+      const correctIdx = room.roundState.question.correctIndex;
+      const wrongIdx = (correctIdx + 1) % 4;
+
+      if (roundNum === 1) {
+        // Test ability use over real WS in round 1
+        c1.send({ type: 'use_ability', roomId, abilityId: 'cartas' });
+        await c1.waitForNext(
+          (m) => m.type === 'room_state' && m.state.roundEffects?.eliminatedOptions?.length === 2,
+          idx1
+        );
+      }
+
+      // Alpha answers correctly, Beta answers wrongly so Alpha clearly wins
+      c1.send({ type: 'submit_answer', roomId, optionIndex: correctIdx });
+      c2.send({ type: 'submit_answer', roomId, optionIndex: wrongIdx });
+
+      await Promise.all([
+        c1.waitForNext(
+          (m) => m.type === 'room_state' && m.state.phase === 'round_result' && m.state.currentRound === roundNum,
+          idx1
+        ),
+        c2.waitForNext(
+          (m) => m.type === 'room_state' && m.state.phase === 'round_result' && m.state.currentRound === roundNum,
+          idx2
+        ),
+      ]);
+    }
+
+    // Decisive choice phase ("Pergunta do Milhão")
+    await Promise.all([
+      c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'decisive_choice'),
+      c2.waitFor((m) => m.type === 'room_state' && m.state.phase === 'decisive_choice'),
+    ]);
+
+    // Alpha chooses 'risk', Beta chooses 'guarantee'
+    c1.send({ type: 'decisive_choice', roomId, decision: 'risk' });
+    c2.send({ type: 'decisive_choice', roomId, decision: 'guarantee' });
+
+    // Round 3 (decisive) starts with only Alpha active
+    const r3Msg = await c1.waitFor(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 3
+    );
+    assert.equal(r3Msg.state.question.isDecisive, true);
+    assert.equal(r3Msg.state.me.isActiveThisRound, true);
+
+    const finalCorrectIdx = room.roundState.question.correctIndex;
+    c1.send({ type: 'submit_answer', roomId, optionIndex: finalCorrectIdx });
+
+    // Wait for match finished
+    const [fin1, fin2] = await Promise.all([
+      c1.waitFor((m) => m.type === 'room_state' && m.state.phase === 'finished'),
+      c2.waitFor((m) => m.type === 'room_state' && m.state.phase === 'finished'),
+    ]);
+
+    assert.equal(fin1.state.finalSummary.winnerId, auth1.player.id);
+    assert.equal(fin2.state.finalSummary.standings.length, 2);
+    const alphaStanding = fin1.state.finalSummary.standings.find((s) => s.id === auth1.player.id);
+    const betaStanding = fin1.state.finalSummary.standings.find((s) => s.id === auth2.player.id);
+    assert.ok(alphaStanding.eloDelta > 0, 'Winner should gain ELO');
+    assert.ok(betaStanding.eloDelta < 0, 'Loser should lose ELO');
+
+    // Verify SQLite persistence in matches, match_players, match_rounds
+    const matchRow = appServer.repository.db.prepare('SELECT * FROM matches WHERE id = ?').get(roomId);
+    assert.ok(matchRow, 'Match must be persisted in SQLite matches table');
+    assert.equal(matchRow.winner_id, auth1.player.id);
+    assert.equal(matchRow.mode, 'duel_1v1');
+
+    const mpRows = appServer.repository.db
+      .prepare('SELECT * FROM match_players WHERE match_id = ? ORDER BY final_rank ASC')
+      .all(roomId);
+    assert.equal(mpRows.length, 2);
+    assert.equal(mpRows[0].player_id, auth1.player.id);
+    assert.equal(mpRows[0].final_rank, 1);
+    assert.equal(mpRows[1].player_id, auth2.player.id);
+    assert.equal(mpRows[1].final_rank, 2);
+
+    const mrRows = appServer.repository.db
+      .prepare('SELECT * FROM match_rounds WHERE match_id = ? ORDER BY round_number ASC')
+      .all(roomId);
+    assert.equal(mrRows.length, 3);
+    assert.equal(mrRows[2].is_decisive, 1);
+
+    // Verify GET /api/leaderboard reflects updated ELO
+    const lbRes = await fetch(`${url}/api/leaderboard`);
+    assert.equal(lbRes.status, 200);
+    const leaderboard = await lbRes.json();
+    assert.equal(leaderboard.length, 2);
+    assert.equal(leaderboard[0].username, 'DuelAlpha');
+    assert.ok(leaderboard[0].elo > 1000);
+    assert.equal(leaderboard[0].wins, 1);
+    assert.equal(leaderboard[1].username, 'DuelBeta');
+    assert.ok(leaderboard[1].elo < 1000);
+    assert.equal(leaderboard[1].losses, 1);
+
+    // Verify GET /api/players/:username/stats
+    const statsRes = await fetch(`${url}/api/players/DuelAlpha/stats`);
+    assert.equal(statsRes.status, 200);
+    const stats = await statsRes.json();
+    assert.equal(stats.player.username, 'DuelAlpha');
+    assert.equal(stats.recentMatches.length, 1);
+    assert.equal(stats.recentMatches[0].matchId, roomId);
+  } finally {
+    await Promise.all([c1.close(), c2.close()]);
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 5. Full 4-Player Elimination E2E (1 Human + 3 Bots)
+// ============================================================================
+test('Full 4-player Elimination E2E (1 human + 3 bots): eliminates players each round until a winner is crowned', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: FAST_TIMERS,
+  });
+  const { wsUrl } = await appServer.start();
+  const human = new WsTestClient(wsUrl);
+
+  try {
+    await human.connect();
+    human.send({ type: 'auth', username: 'SurvivorHero' });
+    const authMsg = await human.waitFor((m) => m.type === 'auth_ok');
+
+    human.send({ type: 'create_room', mode: 'elimination', totalRounds: 6 });
+    const lobbyMsg = await human.waitFor((m) => m.type === 'room_state' && m.state.phase === 'lobby');
+    const roomId = lobbyMsg.state.roomId;
+
+    // Add 3 bots
+    for (let i = 0; i < 3; i += 1) {
+      human.send({ type: 'add_bot', roomId });
+    }
+    const fullLobby = await human.waitFor(
+      (m) => m.type === 'room_state' && m.state.phase === 'lobby' && m.state.players.length === 4
+    );
+    assert.equal(fullLobby.state.players.filter((p) => p.isBot).length, 3);
+
+    human.send({ type: 'start_match', roomId });
+    await human.waitFor((m) => m.type === 'room_state' && m.state.phase === 'prep');
+    human.send({ type: 'select_loadout', roomId, abilities: ['escudo', 'cartas', 'universitarios'] });
+
+    const room = appServer.roomManager.getRoom(roomId);
+    const seenAnsweredRounds = new Set();
+    let finishedState = null;
+
+    // Drive human answers until match reaches 'finished'
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const latest = human.latestRoomState();
+      if (latest?.phase === 'finished') {
+        finishedState = latest;
+        break;
+      }
+      if (
+        latest?.phase === 'question' &&
+        !seenAnsweredRounds.has(latest.currentRound) &&
+        latest.me?.isActiveThisRound &&
+        !latest.me?.hasAnswered &&
+        room.roundState
+      ) {
+        seenAnsweredRounds.add(latest.currentRound);
+        const eff = latest.roundEffects || {};
+        const correctIdx = room.roundState.question.correctIndex;
+        const choice =
+          eff.fogHiddenIndex !== correctIdx && !(eff.eliminatedOptions || []).includes(correctIdx)
+            ? correctIdx
+            : [0, 1, 2, 3].find((i) => i !== eff.fogHiddenIndex && !(eff.eliminatedOptions || []).includes(i));
+        human.send({ type: 'submit_answer', roomId, optionIndex: choice });
+      } else if (latest?.phase === 'decisive_choice' && !latest.me?.eliminated && !latest.me?.decisiveChoice) {
+        human.send({ type: 'decisive_choice', roomId, decision: 'risk' });
+      }
+      await sleep(25);
+    }
+
+    assert.ok(finishedState, '4-player elimination match must reach finished phase');
+    assert.equal(finishedState.finalSummary.standings.length, 4);
+
+    // At least 3 players must have been eliminated across the match so 1 winner is crowned
+    const eliminatedCount = finishedState.finalSummary.standings.filter((s) => s.eliminated).length;
+    assert.ok(eliminatedCount >= 3, `Expected at least 3 eliminated players, got ${eliminatedCount}`);
+    assert.equal(finishedState.finalSummary.standings[0].finalRank, 1);
+    assert.equal(finishedState.finalSummary.standings[0].eliminated, false);
+
+    // Verify every round in roundHistory eliminated at least 1 player
+    assert.ok(room.roundHistory.length >= 1);
+    for (const rh of room.roundHistory) {
+      assert.ok(rh.eliminatedIds.length >= 1, `Round ${rh.roundNumber} should eliminate at least 1 player`);
+    }
+
+    // Verify bots (negative IDs) are skipped in match_players, only human persisted
+    const mpRows = appServer.repository.db
+      .prepare('SELECT * FROM match_players WHERE match_id = ?')
+      .all(roomId);
+    assert.equal(mpRows.length, 1);
+    assert.equal(mpRows[0].player_id, authMsg.player.id);
+  } finally {
+    await human.close();
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 6. Static Frontend Assets, REST API & WS Protocol Consistency Check
+// ============================================================================
+test('Static frontend assets return 200, REST endpoints work, and WS message types in app.js match server/MatchRoom', async () => {
+  const appServer = createAppServer({ dbPath: ':memory:', port: 0, allowTestAuth: true, timers: FAST_TIMERS });
+  const { url } = await appServer.start();
+
+  try {
+    // Static frontend & PWA files
+    for (const assetPath of [
+      '/',
+      '/styles.css',
+      '/js/app.js',
+      '/js/sound.js',
+      '/manifest.webmanifest',
+      '/sw.js',
+      '/icons/icon.svg',
+      '/icons/icon-192.png',
+      '/icons/icon-512.png',
+      '/icons/apple-touch-icon.png',
+    ]) {
+      const res = await fetch(`${url}${assetPath}`);
+      assert.equal(res.status, 200, `Expected 200 for ${assetPath}, got ${res.status}`);
+      const buf = await res.arrayBuffer();
+      assert.ok(buf.byteLength > 50, `Expected non-empty content for ${assetPath}`);
+    }
+
+    // REST endpoints
+    const health = await (await fetch(`${url}/api/health`)).json();
+    assert.deepEqual(health, { ok: true });
+
+    const abilities = await (await fetch(`${url}/api/abilities`)).json();
+    assert.deepEqual(Object.keys(abilities).sort(), ['cartas', 'escudo', 'nevoa', 'pressao', 'universitarios']);
+
+    const modes = await (await fetch(`${url}/api/modes`)).json();
+    assert.deepEqual(Object.keys(modes).sort(), ['duel_1v1', 'elimination', 'solo', 'themed']);
+
+    const categories = await (await fetch(`${url}/api/categories`)).json();
+    assert.equal(categories.length, 6);
+
+    const rooms = await (await fetch(`${url}/api/rooms`)).json();
+    assert.ok(Array.isArray(rooms));
+
+    // POST /api/players validation
+    const badPlayerRes = await fetch(`${url}/api/players`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'A' }),
+    });
+    assert.equal(badPlayerRes.status, 400);
+
+    const goodPlayerRes = await fetch(`${url}/api/players`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'RestPlayer' }),
+    });
+    assert.equal(goodPlayerRes.status, 200);
+    const createdPlayer = await goodPlayerRes.json();
+    assert.equal(createdPlayer.username, 'RestPlayer');
+
+    // Cross-check WS message types used in public/js/app.js against src/server.js & src/game/RoomManager.js
+    const [appJs, serverJs, roomManagerJs, matchRoomJs] = await Promise.all([
+      fs.readFile(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'src/server.js'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'src/game/RoomManager.js'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'src/game/MatchRoom.js'), 'utf8'),
+    ]);
+
+    const backendSource = `${serverJs}\n${roomManagerJs}\n${matchRoomJs}`;
+
+    // Extract client->server types sent via wsSend({ type: '...' }) or payload = { type: '...' }
+    const clientSentTypes = new Set();
+    for (const match of appJs.matchAll(/type:\s*'([a-z_]+)'/g)) {
+      clientSentTypes.add(match[1]);
+    }
+    assert.ok(clientSentTypes.size >= 8, 'Expected at least 8 client->server WS message types in app.js');
+    assert.ok(clientSentTypes.has('start_solo'), 'Expected app.js to send start_solo WS message');
+    assert.ok(clientSentTypes.has('stop_solo'), 'Expected app.js to send stop_solo WS message');
+
+    for (const msgType of clientSentTypes) {
+      assert.ok(
+        backendSource.includes(`'${msgType}'`),
+        `Client WS message type "${msgType}" in public/js/app.js is not handled in server.js/RoomManager.js`
+      );
+    }
+
+    // Extract server->client types handled in handleServerMessage switch(msg.type)
+    const handleFnMatch = appJs.match(/function handleServerMessage\(msg\)\s*\{[\s\S]*?\n\}/);
+    assert.ok(handleFnMatch, 'Could not locate handleServerMessage in public/js/app.js');
+    const clientHandledTypes = new Set();
+    for (const match of handleFnMatch[0].matchAll(/case\s+'([a-z_]+)':/g)) {
+      clientHandledTypes.add(match[1]);
+    }
+    assert.ok(clientHandledTypes.size >= 5, 'Expected at least 5 server->client WS message types in app.js');
+
+    for (const msgType of clientHandledTypes) {
+      assert.ok(
+        backendSource.includes(`'${msgType}'`),
+        `Frontend handled WS message type "${msgType}" is never emitted by server.js/RoomManager.js`
+      );
+    }
+  } finally {
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 7. Exclusive Google OAuth Enforcement & Cookie-Based WS Auth
+// ============================================================================
+test('Google OAuth exclusive enforcement: blocks nickname login and authenticates via Google session cookie', async () => {
+  const appServer = createAppServer({ dbPath: ':memory:', port: 0, timers: FAST_TIMERS });
+  const { url, wsUrl } = await appServer.start();
+
+  try {
+    // 1. Direct nickname login via POST /api/players is blocked (403)
+    const blockedRes = await fetch(`${url}/api/players`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Hacker' }),
+    });
+    assert.equal(blockedRes.status, 403);
+
+    // 2. GET /api/me returns unauthenticated when no cookie is present
+    const meAnon = await (await fetch(`${url}/api/me`)).json();
+    assert.equal(meAnon.authenticated, false);
+    assert.equal(meAnon.player, null);
+
+    // 3. Upsert Google player & create SQLite session cookie
+    const googlePlayer = appServer.repository.upsertGooglePlayer({
+      googleId: 'google-sub-12345',
+      email: 'felipe@example.com',
+      name: 'Felipe Lima',
+      avatarUrl: 'https://example.com/avatar.png',
+    });
+    const sessionToken = appServer.repository.createSession(googlePlayer.id);
+    const cookieHeader = `ddr_session=${sessionToken}`;
+
+    // 4. GET /api/me with valid cookie returns authenticated Google player
+    const meAuthed = await (
+      await fetch(`${url}/api/me`, { headers: { Cookie: cookieHeader } })
+    ).json();
+    assert.equal(meAuthed.authenticated, true);
+    assert.equal(meAuthed.player.username, 'Felipe Lima');
+    assert.equal(meAuthed.player.email, 'felipe@example.com');
+
+    // 5. WebSocket with valid session cookie automatically sends auth_ok
+    const wsAuthed = new WebSocket(wsUrl, { headers: { Cookie: cookieHeader } });
+    const authOkMsg = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timeout waiting for auth_ok')), 3000);
+      wsAuthed.on('message', (data) => {
+        clearTimeout(timer);
+        resolve(JSON.parse(data.toString('utf8')));
+      });
+      wsAuthed.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    assert.equal(authOkMsg.type, 'auth_ok');
+    assert.equal(authOkMsg.player.id, googlePlayer.id);
+    wsAuthed.close();
+  } finally {
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 8. Single-Player Mode (Solo — Escada do Milhão) E2E
+// ============================================================================
+test('Single-Player Mode (solo): immediate start, abilities, escudo save, stop_solo cash-out, wrong-answer fallback, and full 7-round decisive_choice run', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: {
+      ...FAST_TIMERS,
+      roundTimeMs: 4000,
+      roundResultMs: 60,
+      decisiveChoiceMs: 2000,
+    },
+  });
+  const { url, wsUrl } = await appServer.start();
+  const client = new WsTestClient(wsUrl);
+
+  try {
+    await client.connect();
+    client.send({ type: 'auth', username: 'SoloHero' });
+    const authMsg = await client.waitFor((m) => m.type === 'auth_ok');
+    const playerId = authMsg.player.id;
+    assert.equal(authMsg.player.elo, 1000);
+
+    // ------------------------------------------------------------------------
+    // Run A: Start solo -> abilities -> escudo absorbs wrong -> stop_solo cash-out
+    // ------------------------------------------------------------------------
+    let cursor = client.messages.length;
+    client.send({ type: 'start_solo' });
+    const r1Msg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 1,
+      cursor,
+      3000,
+      'solo round 1 question'
+    );
+    const roomIdA = r1Msg.state.roomId;
+    assert.equal(r1Msg.state.mode, 'solo');
+    assert.equal(r1Msg.state.totalRounds, 7);
+    assert.deepEqual(r1Msg.state.me.loadout, ['escudo', 'cartas', 'universitarios']);
+    assert.ok(Array.isArray(r1Msg.state.soloLadder) && r1Msg.state.soloLadder.length === 7);
+    assertNoSecretKeys(r1Msg.state, 'solo.r1.questionState');
+
+    // Solo room must NOT appear in GET /api/rooms
+    const publicRooms = await (await fetch(`${url}/api/rooms`)).json();
+    assert.ok(
+      !publicRooms.some((r) => r.roomId === roomIdA || r.id === roomIdA),
+      'Solo room must not be listed in GET /api/rooms'
+    );
+
+    // Offensive abilities (nevoa, pressao) must be rejected in solo mode
+    for (const badAbility of ['nevoa', 'pressao']) {
+      const errCursor = client.messages.length;
+      client.send({ type: 'use_ability', roomId: roomIdA, abilityId: badAbility });
+      const errMsg = await client.waitForNext((m) => m.type === 'error', errCursor, 2000, `${badAbility} error`);
+      assert.equal(errMsg.type, 'error');
+    }
+
+    // cartas & universitarios work properly in solo mode
+    const roomA = appServer.roomManager.getRoom(roomIdA);
+    const r1CorrectIdx = roomA.roundState.question.correctIndex;
+
+    cursor = client.messages.length;
+    client.send({ type: 'use_ability', roomId: roomIdA, abilityId: 'cartas' });
+    const afterCartas = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roundEffects?.eliminatedOptions?.length === 2,
+      cursor,
+      2000,
+      'solo cartas effect'
+    );
+    assert.ok(!afterCartas.state.roundEffects.eliminatedOptions.includes(r1CorrectIdx));
+
+    cursor = client.messages.length;
+    client.send({ type: 'use_ability', roomId: roomIdA, abilityId: 'universitarios' });
+    const afterUniv = await client.waitForNext(
+      (m) => m.type === 'room_state' && Array.isArray(m.state.roundEffects?.pollPercentages),
+      cursor,
+      2000,
+      'solo universitarios effect'
+    );
+    assert.equal(afterUniv.state.roundEffects.pollPercentages.length, 4);
+    assert.equal(
+      afterUniv.state.roundEffects.pollPercentages.reduce((a, b) => a + b, 0),
+      100
+    );
+
+    // Answer Round 1 correctly -> advance to Round 2
+    cursor = client.messages.length;
+    client.send({ type: 'submit_answer', roomId: roomIdA, optionIndex: r1CorrectIdx });
+    const r2Msg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'solo round 2 question'
+    );
+    const scoreAfterR1 = r2Msg.state.me.score;
+    assert.ok(scoreAfterR1 >= 1000, `Expected score >= 1000 after Round 1, got ${scoreAfterR1}`);
+
+    // Round 2: activate escudo and submit WRONG answer -> absorbed, score intact, continues to Round 3
+    cursor = client.messages.length;
+    client.send({ type: 'use_ability', roomId: roomIdA, abilityId: 'escudo' });
+    await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roundEffects?.shieldActive === true,
+      cursor,
+      2000,
+      'solo escudo active'
+    );
+
+    const r2CorrectIdx = roomA.roundState.question.correctIndex;
+    const r2WrongIdx = (r2CorrectIdx + 1) % 4;
+    cursor = client.messages.length;
+    client.send({ type: 'submit_answer', roomId: roomIdA, optionIndex: r2WrongIdx });
+
+    const r2Result = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'round_result' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'solo round 2 result'
+    );
+    const r2MeRes = r2Result.state.lastRoundResult.results.find((r) => r.playerId === playerId);
+    assert.equal(r2MeRes.isCorrect, false);
+    assert.equal(r2MeRes.shieldSaved, true, 'escudo must absorb wrong answer in solo');
+    assert.equal(r2MeRes.scoreDelta, 0, 'escudo must prevent point loss in solo');
+    assert.equal(r2MeRes.newScore, scoreAfterR1);
+
+    const r3Msg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 3,
+      cursor,
+      3000,
+      'solo round 3 after escudo save'
+    );
+    assert.equal(r3Msg.state.me.score, scoreAfterR1);
+
+    // Cash out via stop_solo in Round 3
+    cursor = client.messages.length;
+    client.send({ type: 'stop_solo', roomId: roomIdA });
+    const finA = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === roomIdA && m.state.phase === 'finished',
+      cursor,
+      3000,
+      'solo run A finished'
+    );
+    assert.equal(finA.state.finalSummary.soloSummary.stoppedEarly, true);
+    assert.equal(finA.state.finalSummary.soloSummary.finalScore, scoreAfterR1);
+
+    // Verify SQLite persistence & ELO neutrality
+    const matchRowA = appServer.repository.db.prepare('SELECT * FROM matches WHERE id = ?').get(roomIdA);
+    assert.ok(matchRowA, 'Solo match must be persisted in matches table');
+    assert.equal(matchRowA.mode, 'solo');
+
+    const mpRowA = appServer.repository.db
+      .prepare('SELECT * FROM match_players WHERE match_id = ? AND player_id = ?')
+      .get(roomIdA, playerId);
+    assert.ok(mpRowA, 'Solo player must be persisted in match_players');
+    assert.equal(mpRowA.elo_delta, 0);
+    assert.equal(mpRowA.score, scoreAfterR1);
+
+    const playerRowA = appServer.repository.db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+    assert.equal(playerRowA.elo, 1000, 'Solo mode must not modify PvP ELO');
+    assert.equal(playerRowA.wins, 0, 'Solo mode must not modify PvP wins');
+    assert.equal(playerRowA.losses, 0, 'Solo mode must not modify PvP losses');
+
+    // Verify GET /api/leaderboard/solo
+    const soloLbRes1 = await fetch(`${url}/api/leaderboard/solo`);
+    assert.equal(soloLbRes1.status, 200);
+    const soloLb1 = await soloLbRes1.json();
+    assert.equal(soloLb1.length, 1);
+    assert.equal(soloLb1[0].username, 'SoloHero');
+    assert.equal(soloLb1[0].best_score, scoreAfterR1);
+    assert.equal(soloLb1[0].solo_games, 1);
+
+    // ------------------------------------------------------------------------
+    // Run B: Wrong answer without escudo ends solo run with fallback prize
+    // ------------------------------------------------------------------------
+    cursor = client.messages.length;
+    client.send({ type: 'start_solo' });
+    const r1BMsg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId !== roomIdA && m.state.phase === 'question' && m.state.currentRound === 1,
+      cursor,
+      3000,
+      'solo run B round 1'
+    );
+    const roomIdB = r1BMsg.state.roomId;
+    const roomB = appServer.roomManager.getRoom(roomIdB);
+
+    // Answer Round 1 correctly so we have a positive score to fall back from
+    cursor = client.messages.length;
+    client.send({ type: 'submit_answer', roomId: roomIdB, optionIndex: roomB.roundState.question.correctIndex });
+    const r2BMsg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === roomIdB && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'solo run B round 2'
+    );
+    const scoreBeforeFail = r2BMsg.state.me.score;
+    assert.ok(scoreBeforeFail >= 1000);
+
+    // Answer Round 2 WRONGLY without escudo -> ends solo run with fallback prize
+    const r2BWrongIdx = (roomB.roundState.question.correctIndex + 1) % 4;
+    cursor = client.messages.length;
+    client.send({ type: 'submit_answer', roomId: roomIdB, optionIndex: r2BWrongIdx });
+    const finB = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === roomIdB && m.state.phase === 'finished',
+      cursor,
+      3000,
+      'solo run B finished after wrong answer'
+    );
+    const expectedFallback = Math.round(scoreBeforeFail * 0.5);
+    assert.equal(finB.state.finalSummary.soloSummary.stoppedEarly, false);
+    assert.equal(finB.state.finalSummary.soloSummary.reachedMillion, false);
+    assert.equal(finB.state.finalSummary.soloSummary.finalScore, expectedFallback);
+    assert.equal(finB.state.me.score, expectedFallback);
+
+    // ------------------------------------------------------------------------
+    // Run C: Full 7-round solo run reaches decisive_choice before Round 7 & finishes
+    // ------------------------------------------------------------------------
+    cursor = client.messages.length;
+    client.send({ type: 'start_solo' });
+    const r1CMsg = await client.waitForNext(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.roomId !== roomIdA &&
+        m.state.roomId !== roomIdB &&
+        m.state.phase === 'question' &&
+        m.state.currentRound === 1,
+      cursor,
+      3000,
+      'solo run C round 1'
+    );
+    const roomIdC = r1CMsg.state.roomId;
+    const roomC = appServer.roomManager.getRoom(roomIdC);
+
+    // Play Rounds 1..6 answering correctly
+    for (let roundNum = 1; roundNum <= 6; roundNum += 1) {
+      if (roundNum > 1) {
+        const qMsg = await client.waitForNext(
+          (m) =>
+            m.type === 'room_state' &&
+            m.state.roomId === roomIdC &&
+            m.state.phase === 'question' &&
+            m.state.currentRound === roundNum,
+          cursor,
+          3000,
+          `solo run C round ${roundNum}`
+        );
+        if (roundNum >= 5) {
+          assert.equal(qMsg.state.soloCheckpointReached, true, 'Checkpoint should be reached after Round 4');
+        }
+      }
+      const correctIdx = roomC.roundState.question.correctIndex;
+      cursor = client.messages.length;
+      client.send({ type: 'submit_answer', roomId: roomIdC, optionIndex: correctIdx });
+    }
+
+    // Must enter decisive_choice before Round 7
+    const decisiveMsg = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === roomIdC && m.state.phase === 'decisive_choice',
+      cursor,
+      3000,
+      'solo run C decisive_choice'
+    );
+    assert.equal(decisiveMsg.state.soloCheckpointReached, true);
+
+    cursor = client.messages.length;
+    client.send({ type: 'decisive_choice', roomId: roomIdC, decision: 'risk' });
+
+    const r7CMsg = await client.waitForNext(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.roomId === roomIdC &&
+        m.state.phase === 'question' &&
+        m.state.currentRound === 7,
+      cursor,
+      3000,
+      'solo run C round 7'
+    );
+    assert.equal(r7CMsg.state.question.isDecisive, true);
+
+    cursor = client.messages.length;
+    client.send({ type: 'submit_answer', roomId: roomIdC, optionIndex: roomC.roundState.question.correctIndex });
+
+    const finC = await client.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === roomIdC && m.state.phase === 'finished',
+      cursor,
+      3000,
+      'solo run C finished'
+    );
+    assert.equal(finC.state.finalSummary.soloSummary.reachedMillion, true);
+    assert.equal(finC.state.finalSummary.soloSummary.checkpointReached, true);
+    assert.ok(finC.state.finalSummary.soloSummary.finalScore >= 1_000_000);
+
+    // Final check: solo leaderboard updated, PvP ELO still 1000
+    const soloLb2 = await (await fetch(`${url}/api/leaderboard/solo`)).json();
+    assert.equal(soloLb2.length, 1);
+    assert.equal(soloLb2[0].username, 'SoloHero');
+    assert.equal(soloLb2[0].best_score, finC.state.finalSummary.soloSummary.finalScore);
+    assert.equal(soloLb2[0].solo_games, 3);
+
+    const playerRowFinal = appServer.repository.db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+    assert.equal(playerRowFinal.elo, 1000);
+    assert.equal(playerRowFinal.wins, 0);
+    assert.equal(playerRowFinal.losses, 0);
+  } finally {
+    await client.close();
+    await appServer.stop();
+  }
+});

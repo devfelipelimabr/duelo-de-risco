@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Duelo de Risco — Arena Competitiva</title>
+  <meta name="description" content="Jogo de trivia PvP e Solo em tempo real com ajudas táticas, escada do milhão e ranking ELO." />
+  <meta name="theme-color" content="#070b1a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Duelo de Risco" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="studio-backdrop" aria-hidden="true">
+    <div class="spotlight spotlight-left"></div>
+    <div class="spotlight spotlight-right"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-emblem" aria-hidden="true">★</div>
+      <div class="brand-text">
+        <span class="brand-title">DUELO DE RISCO</span>
+        <span class="brand-badge">PVP ARENA</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="ws-status" class="ws-pill ws-disconnected" title="Status da conexão em tempo real">
+        <span class="ws-dot"></span>
+        <span id="ws-status-text">Conectando...</span>
+      </div>
+
+      <div id="topbar-player" class="player-pill hidden">
+        <img id="topbar-avatar" class="player-avatar hidden" src="" alt="Avatar" referrerpolicy="no-referrer" />
+        <span id="topbar-username" class="player-pill-name"></span>
+        <span id="topbar-elo" class="elo-chip">1000 ELO</span>
+        <button id="btn-logout" class="btn-logout" type="button" title="Sair da conta Google">Sair</button>
+      </div>
+
+      <button id="btn-install-pwa" class="btn-install-pwa hidden" type="button" title="Instalar aplicativo no dispositivo">
+        📲 Instalar
+      </button>
+
+      <button id="btn-tutorial" class="icon-btn" type="button" aria-label="Como Jogar" title="Como Jogar (Tutorial)">
+        ❓
+      </button>
+
+      <button id="btn-music" class="icon-btn" type="button" aria-label="Alternar música de fundo" title="Música de fundo">
+        🎵
+      </button>
+
+      <button id="btn-mute" class="icon-btn" type="button" aria-label="Alternar som" title="Alternar som">
+        🔊
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <main class="app-shell">
+    <!-- ==================== 1. LOGIN / LOBBY SCREEN ==================== -->
+    <section id="screen-lobby" class="screen active" data-mobile-tab="play">
+      <div class="lobby-grid">
+        <!-- Left Column: Profile + Modes + Actions -->
+        <div class="lobby-main">
+          <!-- Player Identity Card -->
+          <div id="profile-card" class="glass-card profile-card" data-lobby-panel="play">
+            <div class="profile-header">
+              <div>
+                <p class="eyebrow">SEU PERFIL COMPETITIVO</p>
+                <h1 class="hero-title">Entre no Palco e Dispute o Milhão</h1>
+              </div>
+              <div id="profile-stats-badges" class="stats-row hidden">
+                <div class="stat-box">
+                  <span class="stat-label">ELO</span>
+                  <span id="stat-elo" class="stat-value gold">1000</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Vitórias</span>
+                  <span id="stat-wins" class="stat-value cyan">0</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Derrotas</span>
+                  <span id="stat-losses" class="stat-value crimson">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="google-auth-box" class="google-auth-box">
+              <a id="btn-google-login" href="/auth/google" class="btn-google">
+                <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/>
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.94H1.28v3.1A12 12 0 0 0 12 24z"/>
+                  <path fill="#FBBC05" d="M5.28 14.3a7.21 7.21 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4-3.1z"/>
+                  <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.1c.95-2.83 3.6-4.94 6.72-4.94z"/>
+                </svg>
+                <span>Entrar com Google</span>
+              </a>
+              <p id="oauth-warning" class="oauth-warning hidden">
+                Google OAuth ainda não configurado no servidor. Defina <code>GOOGLE_CLIENT_ID</code> e <code>GOOGLE_CLIENT_SECRET</code>.
+              </p>
+            </div>
+
+            <div id="logged-in-banner" class="logged-in-banner hidden">
+              <div class="logged-in-info">
+                <img id="profile-avatar" class="player-avatar hidden" src="" alt="Avatar" referrerpolicy="no-referrer" />
+                <div>
+                  <div id="profile-display-name" class="logged-in-name"></div>
+                  <div id="profile-display-email" class="logged-in-email"></div>
+                </div>
+              </div>
+              <span class="tag tag-cyan">Conta Google verificada</span>
+            </div>
+          </div>
+
+          <!-- Game Mode Selector -->
+          <div class="glass-card modes-card" data-lobby-panel="play">
+            <div class="section-head">
+              <h2>Escolha o Modo de Jogo</h2>
+              <span class="section-sub">Partidas em tempo real com Ajudas Táticas</span>
+            </div>
+
+            <div id="mode-cards" class="mode-cards">
+              <button type="button" class="mode-card selected" data-mode="duel_1v1">
+                <div class="mode-icon">⚔️</div>
+                <div class="mode-body">
+                  <div class="mode-title-row">
+                    <h3>Duelo 1v1 Rápido</h3>
+                    <span class="tag tag-gold">Melhor de 5</span>
+                  </div>
+                  <p>Confronto direto. Sabote seu rival, ganhe bônus de velocidade e encare a Pergunta do Milhão.</p>
+                </div>
+              </button>
+
+              <button type="button" class="mode-card" data-mode="elimination">
+                <div class="mode-icon">🔥</div>
+                <div class="mode-body">
+                  <div class="mode-title-row">
+                    <h3>Eliminação (4 a 8)</h3>
+                    <span class="tag tag-crimson">Battle Royale</span>
+                  </div>
+                  <p>Quem errar ou ficar por último é eliminado a cada rodada. Apenas 1 sobrevive até o prêmio final.</p>
+                </div>
+              </button>
+
+              <button type="button" class="mode-card" data-mode="themed">
+                <div class="mode-icon">📚</div>
+                <div class="mode-body">
+                  <div class="mode-title-row">
+                    <h3>Temático / Sazonal</h3>
+                    <span class="tag tag-cyan">2 a 4 Jogadores</span>
+                  </div>
+                  <p>Teste seu domínio absoluto em uma categoria específica do banco de perguntas.</p>
+                </div>
+              </button>
+
+              <button type="button" class="mode-card" data-mode="solo">
+                <div class="mode-icon">🎯</div>
+                <div class="mode-body">
+                  <div class="mode-title-row">
+                    <h3>Solo — Escada do Milhão</h3>
+                    <span class="tag tag-gold">1 Jogador • R$ 1 Milhão</span>
+                  </div>
+                  <p>Encare 7 perguntas crescentes sozinho, use Escudo, Cartas e Universitários e decida quando parar ou arriscar o milhão.</p>
+                </div>
+              </button>
+            </div>
+
+            <!-- Theme Dropdown (visible when themed or solo mode selected) -->
+            <div id="theme-picker" class="theme-picker hidden">
+              <label id="theme-picker-label" for="select-theme">Categoria Temática:</label>
+              <select id="select-theme">
+                <option value="">Carregando categorias...</option>
+              </select>
+            </div>
+
+            <!-- Primary Match Actions -->
+            <div class="lobby-actions">
+              <button id="btn-queue" class="btn btn-cyan btn-lg" type="button">
+                ⚡ Entrar na Fila (Matchmaking)
+              </button>
+              <button id="btn-create-room" class="btn btn-gold btn-lg" type="button">
+                🏟️ Criar Sala Privada
+              </button>
+              <button id="btn-start-solo" class="btn btn-gold btn-lg btn-solo-start hidden" type="button">
+                🎯 Jogar Solo Agora
+              </button>
+            </div>
+
+            <!-- Queue Active Banner -->
+            <div id="queue-banner" class="queue-banner hidden">
+              <div class="queue-info">
+                <span class="spinner"></span>
+                <div>
+                  <strong id="queue-banner-title">Procurando adversários...</strong>
+                  <p id="queue-banner-sub">Aguardando jogadores no mesmo modo.</p>
+                </div>
+              </div>
+              <button id="btn-leave-queue" class="btn btn-ghost btn-sm" type="button">Cancelar</button>
+            </div>
+
+            <!-- Join by Code -->
+            <form id="join-code-form" class="join-code-bar">
+              <input
+                id="input-room-code"
+                type="text"
+                maxlength="6"
+                placeholder="CÓDIGO DA SALA (ex: AB12)"
+                autocomplete="off"
+              />
+              <button class="btn btn-outline" type="submit">Entrar com Código</button>
+            </form>
+          </div>
+
+          <!-- Open Public Rooms -->
+          <div class="glass-card rooms-card" data-lobby-panel="rooms">
+            <div class="section-head">
+              <h2>Salas Abertas ao Vivo</h2>
+              <button id="btn-refresh-rooms" class="btn btn-ghost btn-xs" type="button">↻ Atualizar</button>
+            </div>
+            <div id="public-rooms-list" class="rooms-list">
+              <p class="empty-state">Nenhuma sala aberta no momento. Crie uma sala ou entre na fila!</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Global Leaderboard -->
+        <aside class="lobby-sidebar" data-lobby-panel="ranking">
+          <div class="glass-card leaderboard-card">
+            <div class="section-head">
+              <h2>🏆 Ranking</h2>
+              <button id="btn-refresh-leaderboard" class="btn btn-ghost btn-xs" type="button">↻</button>
+            </div>
+            <div id="leaderboard-tabs" class="leaderboard-tabs" role="tablist">
+              <button type="button" class="lb-tab active" data-lb-tab="pvp" role="tab" aria-selected="true">
+                Ranking PvP (ELO)
+              </button>
+              <button type="button" class="lb-tab" data-lb-tab="solo" role="tab" aria-selected="false">
+                Recordes Solo (R$)
+              </button>
+            </div>
+            <div class="leaderboard-wrap">
+              <table class="leaderboard-table">
+                <thead id="leaderboard-head">
+                  <tr>
+                    <th>#</th>
+                    <th>Jogador</th>
+                    <th>ELO</th>
+                    <th>V/D</th>
+                  </tr>
+                </thead>
+                <tbody id="leaderboard-body">
+                  <tr>
+                    <td colspan="4" class="empty-state">Carregando ranking...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Mobile Bottom Navigation (visible on <= 920px in lobby) -->
+      <nav id="mobile-lobby-nav" class="mobile-lobby-nav" aria-label="Navegação do Lobby">
+        <button type="button" class="mobile-nav-btn active" data-mobile-tab="play">
+          <span class="mobile-nav-icon">🎮</span>
+          <span class="mobile-nav-label">Jogar</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-mobile-tab="rooms">
+          <span class="mobile-nav-icon">🏟️</span>
+          <span class="mobile-nav-label">Salas</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-mobile-tab="ranking">
+          <span class="mobile-nav-icon">🏆</span>
+          <span class="mobile-nav-label">Ranking</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- ==================== 2. ROOM LOBBY SCREEN ==================== -->
+    <section id="screen-room-lobby" class="screen">
+      <div class="glass-card room-lobby-card">
+        <div class="room-lobby-top">
+          <div>
+            <p class="eyebrow">SALA DE ESPERA</p>
+            <h2 id="room-mode-title">Duelo 1v1 Rápido</h2>
+            <p id="room-theme-subtitle" class="room-subtitle"></p>
+          </div>
+          <div class="room-code-box">
+            <span class="room-code-label">CÓDIGO DA SALA</span>
+            <div class="room-code-row">
+              <span id="room-code-value" class="room-code-value">----</span>
+              <button id="btn-copy-code" class="btn btn-ghost btn-xs" type="button" title="Copiar código">
+                📋 Copiar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="room-players-section">
+          <div class="section-head">
+            <h3>Jogadores na Sala (<span id="room-player-count">0</span>/<span id="room-player-max">2</span>)</h3>
+            <span id="room-min-hint" class="section-sub"></span>
+          </div>
+          <div id="room-players-grid" class="room-players-grid"></div>
+        </div>
+
+        <div class="room-lobby-footer">
+          <button id="btn-leave-room" class="btn btn-ghost" type="button">← Sair da Sala</button>
+          <div class="room-lobby-cta">
+            <button id="btn-add-bot" class="btn btn-outline" type="button">+ Adicionar Bot</button>
+            <button id="btn-start-match" class="btn btn-gold btn-lg" type="button">▶ Iniciar Partida</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. PREP PHASE SCREEN ==================== -->
+    <section id="screen-prep" class="screen">
+      <div class="glass-card prep-card">
+        <div class="prep-header">
+          <div>
+            <p class="eyebrow">FASE DE PREPARAÇÃO</p>
+            <h2>Monte seu Loadout Tático</h2>
+            <p class="section-sub">Selecione exatamente <strong>3 Ajudas</strong> para usar durante a partida (uso único cada).</p>
+          </div>
+          <div class="prep-timer-box">
+            <span class="prep-timer-label">TEMPO</span>
+            <span id="prep-timer" class="prep-timer-value">15s</span>
+          </div>
+        </div>
+
+        <div id="prep-abilities-grid" class="abilities-select-grid"></div>
+
+        <div class="prep-footer">
+          <div class="prep-selection-status">
+            <span>Selecionadas: <strong id="prep-selected-count">0</strong> / 3</span>
+            <div id="prep-ready-list" class="prep-ready-list"></div>
+          </div>
+          <button id="btn-confirm-loadout" class="btn btn-gold btn-lg" type="button" disabled>
+            Confirmar Build (0/3)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. LIVE QUESTION ARENA ==================== -->
+    <section id="screen-arena" class="screen">
+      <div id="arena-container" class="arena-container">
+        <!-- Top Arena HUD -->
+        <div class="arena-hud glass-card">
+          <div class="hud-left">
+            <span id="hud-round" class="hud-pill hud-round">Rodada 1/5</span>
+            <span id="hud-difficulty" class="hud-pill hud-stars" title="Dificuldade">★☆☆☆☆</span>
+            <span id="hud-multiplier" class="hud-pill hud-mult">1x</span>
+          </div>
+
+          <div class="hud-center">
+            <span class="hud-pot-label">PRÊMIO DA RODADA</span>
+            <span id="hud-pot" class="hud-pot-value">R$ 1.000</span>
+          </div>
+
+          <div class="hud-right">
+            <div class="my-score-box">
+              <span class="my-score-label">SEU PLACAR</span>
+              <span id="hud-my-score" class="my-score-value">R$ 0</span>
+            </div>
+            <div id="hud-timer-text" class="hud-timer-text">18s</div>
+          </div>
+        </div>
+
+        <!-- Animated Countdown Progress Bar -->
+        <div id="timer-bar-wrap" class="timer-bar-wrap">
+          <div id="timer-bar-fill" class="timer-bar-fill"></div>
+        </div>
+
+        <!-- Active Status Banners (Shield / Pressure / Fog / Eliminated) -->
+        <div id="status-banners" class="status-banners"></div>
+
+        <!-- Opponent Strip -->
+        <div id="opponents-strip" class="opponents-strip"></div>
+
+        <!-- Question Card -->
+        <div class="glass-card question-card">
+          <div class="question-meta">
+            <span id="question-category" class="tag tag-cyan">Conhecimentos Gerais</span>
+            <span id="question-decisive-badge" class="tag tag-gold hidden">⚡ PERGUNTA DO MILHÃO</span>
+          </div>
+          <h2 id="question-prompt" class="question-prompt">Carregando pergunta...</h2>
+
+          <div id="options-grid" class="options-grid">
+            <!-- Populated dynamically with A, B, C, D buttons -->
+          </div>
+        </div>
+
+        <!-- Tactical Ability Bar -->
+        <div id="ability-bar-card" class="glass-card ability-bar-card">
+          <div class="ability-bar-header">
+            <div class="ability-bar-title">
+              <span>⚡ Ajudas Táticas</span>
+              <span id="ability-window-badge" class="tag tag-gold">Janela Aberta</span>
+            </div>
+            <div class="ability-bar-right">
+              <div id="ability-target-info" class="ability-target-info"></div>
+              <button id="btn-stop-solo" class="btn btn-stop-solo btn-sm hidden" type="button">
+                🛑 Parar e Garantir (R$ 0)
+              </button>
+            </div>
+          </div>
+          <div id="arena-abilities" class="arena-abilities"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. POST-MATCH SCREEN ==================== -->
+    <section id="screen-post-match" class="screen">
+      <div class="glass-card post-match-card">
+        <div class="post-match-hero">
+          <div class="trophy-glow">🏆</div>
+          <p class="eyebrow">FIM DE PARTIDA</p>
+          <h2 id="post-match-headline" class="post-match-headline">Vitória!</h2>
+          <p id="post-match-sub" class="section-sub"></p>
+        </div>
+
+        <div id="post-match-podium" class="podium-list"></div>
+
+        <div class="post-match-actions">
+          <button id="btn-play-solo-again" class="btn btn-cyan btn-lg hidden" type="button">
+            🎯 Jogar Solo Novamente
+          </button>
+          <button id="btn-back-lobby" class="btn btn-gold btn-lg" type="button">
+            Voltar ao Lobby
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== ROUND RESULT OVERLAY ==================== -->
+  <div id="overlay-round-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card round-result-card">
+      <div class="result-header">
+        <span id="result-badge" class="result-badge">RESULTADO DA RODADA</span>
+        <h3 id="result-correct-answer" class="result-correct-answer"></h3>
+        <p id="result-explanation" class="result-explanation"></p>
+      </div>
+
+      <div id="result-players-list" class="result-players-list"></div>
+
+      <div class="result-footer">
+        <button id="btn-stop-solo-overlay" class="btn btn-stop-solo btn-sm hidden" type="button">
+          🛑 Parar e Garantir (R$ 0)
+        </button>
+        <span id="result-countdown" class="section-sub">Próxima fase em breve...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PERGUNTA DO MILHÃO MODAL ==================== -->
+  <div id="modal-decisive" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card decisive-card">
+      <div class="decisive-glow" aria-hidden="true"></div>
+      <span class="tag tag-gold">⚡ RODADA DECISIVA</span>
+      <h2 class="decisive-title">PERGUNTA DO MILHÃO!</h2>
+      <p class="decisive-desc">
+        Chegou o momento da verdade. Você pode dobrar a aposta com <strong>multiplicador 2.5x</strong> (se errar, perde 50% do placar sem Escudo) ou garantir sua pontuação atual com segurança.
+      </p>
+
+      <div class="decisive-timer-pill">
+        Decida em <strong id="decisive-timer">10s</strong>
+      </div>
+
+      <div class="decisive-actions">
+        <button id="btn-decisive-risk" class="btn btn-gold btn-decisive" type="button">
+          <span class="decisive-btn-title">🔥 ARRISCAR TUDO (2.5x)</span>
+          <span class="decisive-btn-sub">Prêmio máximo — alto risco</span>
+        </button>
+
+        <button id="btn-decisive-guarantee" class="btn btn-cyan btn-decisive" type="button">
+          <span class="decisive-btn-title">🛡️ GARANTIR VANTAGEM</span>
+          <span class="decisive-btn-sub">Trava seu placar atual com segurança</span>
+        </button>
+      </div>
+
+      <div id="decisive-status-list" class="decisive-status-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TUTORIAL (COMO JOGAR) MODAL ==================== -->
+  <div id="modal-tutorial" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+    <div class="glass-card modal-card tutorial-card">
+      <div class="tutorial-top">
+        <span id="tutorial-step-badge" class="tag tag-gold">PASSO 1 DE 4</span>
+        <button id="btn-tutorial-close" class="icon-btn tutorial-close-btn" type="button" aria-label="Fechar tutorial">✕</button>
+      </div>
+
+      <!-- Step 1: Modos de Jogo -->
+      <div class="tutorial-step active" data-tutorial-step="0">
+        <h2 id="tutorial-title" class="tutorial-heading">Bem-vindo ao Duelo de Risco!</h2>
+        <p class="tutorial-lead">Escolha como quer disputar o milhão — sozinho ou contra rivais em tempo real:</p>
+        <div class="tutorial-grid">
+          <div class="tutorial-item">
+            <span class="tutorial-emoji">⚔️</span>
+            <div>
+              <strong>Duelo 1v1 Rápido</strong>
+              <p>Melhor de 5 perguntas com ranking ELO e sabotagens diretas.</p>
+            </div>
+          </div>
+          <div class="tutorial-item">
+            <span class="tutorial-emoji">🔥</span>
+            <div>
+              <strong>Eliminação (4 a 8)</strong>
+              <p>Quem errar ou ficar por último é eliminado a cada rodada.</p>
+            </div>
+          </div>
+          <div class="tutorial-item">
+            <span class="tutorial-emoji">📚</span>
+            <div>
+              <strong>Temático / Sazonal</strong>
+              <p>Escolha uma das 6 categorias e prove seu domínio no assunto.</p>
+            </div>
+          </div>
+          <div class="tutorial-item">
+            <span class="tutorial-emoji">🎯</span>
+            <div>
+              <strong>Solo — Escada do Milhão</strong>
+              <p>7 rodadas crescentes até R$ 1.000.000, com checkpoint na 4ª rodada.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Ritmo e Pontuação -->
+      <div class="tutorial-step" data-tutorial-step="1">
+        <h2 class="tutorial-heading">Velocidade, Pressão e Dificuldade</h2>
+        <p class="tutorial-lead">Cada rodada aumenta a dificuldade (★ até ★★★★★) e o multiplicador do prêmio:</p>
+        <ul class="tutorial-list">
+          <li><strong>Bônus de Velocidade:</strong> Quanto mais rápido acertar, maior o prêmio ganho na rodada.</li>
+          <li><strong>Pressão PvP:</strong> Quando o rival responde antes de você, a tensão sobe — mantenha a calma para não errar!</li>
+          <li><strong>Anti-Cola no Servidor:</strong> O relógio e a validação da resposta acontecem no servidor para garantir duelos justos.</li>
+          <li><strong>Sem Esperar:</strong> Em salas privadas, use <em>+ Adicionar Bot</em> para treinar ou completar a mesa na hora.</li>
+        </ul>
+      </div>
+
+      <!-- Step 3: Ajudas Táticas -->
+      <div class="tutorial-step" data-tutorial-step="2">
+        <h2 class="tutorial-heading">Ajudas Táticas (Uso Único)</h2>
+        <p class="tutorial-lead">No PvP você escolhe 3 ajudas antes do duelo. No Solo você já começa com Escudo, Cartas e Universitários:</p>
+        <div class="tutorial-abilities">
+          <div class="tutorial-ab"><span class="tag tag-crimson">PvP</span> <strong>🌫️ Névoa:</strong> Esconde 1 opção e corta o tempo do rival pela metade.</div>
+          <div class="tutorial-ab"><span class="tag tag-crimson">PvP</span> <strong>🔒 Pressão:</strong> Trava as ajudas do rival na rodada atual.</div>
+          <div class="tutorial-ab"><span class="tag tag-gold">Defesa</span> <strong>🛡️ Escudo:</strong> Anula sabotagem ou evita perda de pontos/derrota ao errar.</div>
+          <div class="tutorial-ab"><span class="tag tag-cyan">Clássica</span> <strong>🃏 Cartas:</strong> Elimina 2 alternativas incorretas para você.</div>
+          <div class="tutorial-ab"><span class="tag tag-cyan">Clássica</span> <strong>🎓 Universitários:</strong> Mostra a votação com tendência para a certa.</div>
+        </div>
+      </div>
+
+      <!-- Step 4: Pergunta do Milhão e Parar -->
+      <div class="tutorial-step" data-tutorial-step="3">
+        <h2 class="tutorial-heading">A Pergunta do Milhão</h2>
+        <p class="tutorial-lead">Na reta final, coragem e estratégia decidem o campeão:</p>
+        <ul class="tutorial-list">
+          <li><strong>🔥 Arriscar Tudo:</strong> Multiplica o prêmio final (até R$ 1.000.000 no Solo ou 2.5x no PvP), mas errar sem Escudo custa caro!</li>
+          <li><strong>🛡️ Garantir Vantagem:</strong> Trava sua pontuação acumulada com segurança antes da pergunta decisiva.</li>
+          <li><strong>🛑 Parar e Garantir (Solo):</strong> A partir do primeiro acerto no Modo Solo, você pode sacar o prêmio acumulado a qualquer momento.</li>
+        </ul>
+      </div>
+
+      <div class="tutorial-dots" id="tutorial-dots" aria-label="Progresso do tutorial">
+        <button type="button" class="tutorial-dot active" data-tutorial-goto="0" aria-label="Passo 1"></button>
+        <button type="button" class="tutorial-dot" data-tutorial-goto="1" aria-label="Passo 2"></button>
+        <button type="button" class="tutorial-dot" data-tutorial-goto="2" aria-label="Passo 3"></button>
+        <button type="button" class="tutorial-dot" data-tutorial-goto="3" aria-label="Passo 4"></button>
+      </div>
+
+      <div class="tutorial-footer">
+        <button id="btn-tutorial-prev" class="btn btn-ghost" type="button">← Anterior</button>
+        <button id="btn-tutorial-next" class="btn btn-gold" type="button">Próximo →</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
