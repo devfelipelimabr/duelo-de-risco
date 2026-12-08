@@ -36,12 +36,54 @@ function buildDifficultyCurve(count) {
 export function createRepository(dbPath) {
   const db = openDatabase(dbPath);
 
+  function backfillPlayerTopScores() {
+    const { existing } = db.prepare('SELECT COUNT(*) AS existing FROM player_top_scores').get();
+    if (existing > 0) return;
+
+    const rows = db
+      .prepare(
+        `
+        SELECT
+          mp.player_id,
+          mp.match_id,
+          m.mode,
+          m.theme,
+          mp.score,
+          COALESCE(m.finished_at, m.created_at) AS achieved_at
+        FROM match_players mp
+        JOIN matches m ON m.id = mp.match_id
+        JOIN players p ON p.id = mp.player_id
+        WHERE mp.score > 0
+        ORDER BY mp.player_id ASC, mp.score DESC, achieved_at DESC
+      `
+      )
+      .all();
+
+    if (!rows.length) return;
+
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO player_top_scores (player_id, match_id, mode, theme, score, achieved_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    const counts = new Map();
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        const c = counts.get(r.player_id) || 0;
+        if (c >= 5) continue;
+        insert.run(r.player_id, r.match_id, r.mode, r.theme, r.score, r.achieved_at);
+        counts.set(r.player_id, c + 1);
+      }
+    });
+    tx();
+  }
+
   function initDb() {
     createSchema(db);
     const { count } = db.prepare('SELECT COUNT(*) AS count FROM questions').get();
     if (count < SEED_QUESTIONS.length) {
       seedQuestions(db);
     }
+    backfillPlayerTopScores();
   }
 
   function getOrCreatePlayer(username) {
@@ -94,7 +136,54 @@ export function createRepository(dbPath) {
       )
       .all(player.id);
 
-    return { player, recentMatches };
+    const topScores = getPlayerTopScores(player.id, 5);
+    return { player, topScores, recentMatches };
+  }
+
+  function getPlayerTopScores(playerId, limit = 5) {
+    const safeLimit = Math.max(1, Math.min(20, Number(limit) || 5));
+    return db
+      .prepare(
+        `
+        SELECT
+          id,
+          player_id AS playerId,
+          match_id AS matchId,
+          mode,
+          theme,
+          score,
+          achieved_at AS achievedAt
+        FROM player_top_scores
+        WHERE player_id = ?
+        ORDER BY score DESC, achieved_at DESC, id DESC
+        LIMIT ?
+      `
+      )
+      .all(Number(playerId), safeLimit);
+  }
+
+  function getGlobalTopScores(limit = 20) {
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 20));
+    return db
+      .prepare(
+        `
+        SELECT
+          pts.id,
+          pts.player_id AS playerId,
+          p.username,
+          p.avatar_url,
+          pts.match_id AS matchId,
+          pts.mode,
+          pts.theme,
+          pts.score,
+          pts.achieved_at AS achievedAt
+        FROM player_top_scores pts
+        JOIN players p ON p.id = pts.player_id
+        ORDER BY pts.score DESC, pts.achieved_at DESC, pts.id DESC
+        LIMIT ?
+      `
+      )
+      .all(safeLimit);
   }
 
   function getLeaderboard(limit = 20) {
@@ -234,6 +323,22 @@ export function createRepository(dbPath) {
       VALUES (@match_id, @round_number, @question_id, @multiplier, @is_decisive)
     `);
 
+    const insertTopScore = db.prepare(`
+      INSERT OR REPLACE INTO player_top_scores (player_id, match_id, mode, theme, score, achieved_at)
+      VALUES (@player_id, @match_id, @mode, @theme, @score, CURRENT_TIMESTAMP)
+    `);
+
+    const pruneTopScores = db.prepare(`
+      DELETE FROM player_top_scores
+      WHERE player_id = ?
+        AND id NOT IN (
+          SELECT id FROM player_top_scores
+          WHERE player_id = ?
+          ORDER BY score DESC, achieved_at DESC, id DESC
+          LIMIT 5
+        )
+    `);
+
     const persistedWinnerId =
       winnerId != null && Number(winnerId) > 0 ? Number(winnerId) : null;
 
@@ -280,6 +385,17 @@ export function createRepository(dbPath) {
           loss_inc: isSolo ? 0 : isWinner ? 0 : 1,
           score,
         });
+
+        if (score > 0) {
+          insertTopScore.run({
+            player_id: playerId,
+            match_id: String(id),
+            mode: String(mode),
+            theme: theme ?? null,
+            score,
+          });
+          pruneTopScores.run(playerId, playerId);
+        }
       }
 
       for (const r of rounds) {
@@ -778,6 +894,8 @@ export function createRepository(dbPath) {
     getPlayerStats,
     getLeaderboard,
     getSoloLeaderboard,
+    getPlayerTopScores,
+    getGlobalTopScores,
     getCategories,
     getQuestionsForMatch,
     recordMatch,

@@ -2971,3 +2971,54 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Personal Top 5 Scores Box */
+.my-top-scores-box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(245, 185, 66, 0.08);
+  border: 1px solid rgba(245, 185, 66, 0.28);
+}
+
+.my-top-scores-head {
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-bright);
+  margin-bottom: 8px;
+}
+
+.my-top-scores-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.my-top-score-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(7, 11, 26, 0.55);
+  font-size: 0.82rem;
+}
+
+.my-top-score-rank {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 24px;
+}
+
+.my-top-score-val {
+  font-family: var(--font-mono);
+  color: var(--gold-bright);
+  margin-right: auto;
+}

@@ -1346,3 +1346,76 @@ test('Admin Panel: restricts /api/admin/* to owner felipelima85@gmail.com and su
     await appServer.stop();
   }
 });
+
+// ============================================================================
+// 10. Top 5 Highest Scores per Player (DB pruning + REST APIs)
+// ============================================================================
+test('Top 5 Highest Scores: records and retains strictly the top 5 scores per player across matches', async () => {
+  const appServer = createAppServer({ dbPath: ':memory:', port: 0, timers: FAST_TIMERS });
+  const { url } = await appServer.start();
+
+  try {
+    const p1 = appServer.repository.upsertGooglePlayer({
+      googleId: 'top5-player-1',
+      email: 'top5@example.com',
+      name: 'TopFiveHero',
+    });
+    const p2 = appServer.repository.upsertGooglePlayer({
+      googleId: 'top5-player-2',
+      email: 'top5rival@example.com',
+      name: 'TopFiveRival',
+    });
+
+    const scores = [12000, 50000, 8000, 250000, 15000, 1000000, 75000];
+    for (let i = 0; i < scores.length; i += 1) {
+      appServer.repository.recordMatch({
+        id: `top5-match-${i + 1}`,
+        mode: i % 2 === 0 ? 'solo' : 'duel_1v1',
+        status: 'finished',
+        winnerId: p1.id,
+        players: [
+          { playerId: p1.id, score: scores[i], finalRank: 1, eloDelta: 0 },
+          ...(i === 0 ? [{ playerId: p2.id, score: 300000, finalRank: 2, eloDelta: 0 }] : []),
+        ],
+      });
+    }
+
+    // DB must retain strictly the 5 highest scores for p1: [1000000, 250000, 75000, 50000, 15000]
+    const dbTop5 = appServer.repository.getPlayerTopScores(p1.id, 10);
+    assert.equal(dbTop5.length, 5);
+    assert.deepEqual(
+      dbTop5.map((r) => r.score),
+      [1000000, 250000, 75000, 50000, 15000]
+    );
+
+    // GET /api/players/:username/stats includes topScores
+    const statsRes = await fetch(`${url}/api/players/TopFiveHero/stats`);
+    assert.equal(statsRes.status, 200);
+    const stats = await statsRes.json();
+    assert.equal(stats.topScores.length, 5);
+    assert.equal(stats.topScores[0].score, 1000000);
+
+    // GET /api/me/top-scores returns authenticated player's top 5
+    const token = appServer.repository.createSession(p1.id);
+    const meTopRes = await fetch(`${url}/api/me/top-scores`, {
+      headers: { Cookie: `ddr_session=${token}` },
+    });
+    assert.equal(meTopRes.status, 200);
+    const meTop = await meTopRes.json();
+    assert.deepEqual(
+      meTop.map((r) => r.score),
+      [1000000, 250000, 75000, 50000, 15000]
+    );
+
+    // GET /api/leaderboard/top-scores returns global top scores sorted descending
+    const globalRes = await fetch(`${url}/api/leaderboard/top-scores?limit=10`);
+    assert.equal(globalRes.status, 200);
+    const globalTop = await globalRes.json();
+    assert.equal(globalTop.length, 6); // 5 from p1 + 1 from p2
+    assert.equal(globalTop[0].score, 1000000);
+    assert.equal(globalTop[1].score, 300000);
+    assert.equal(globalTop[1].username, 'TopFiveRival');
+  } finally {
+    await appServer.stop();
+  }
+});

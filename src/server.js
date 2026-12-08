@@ -82,6 +82,28 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
     }
   });
 
+  app.get('/api/leaderboard/top-scores', (req, res, next) => {
+    try {
+      const requested = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 100) : 20;
+      res.json(repository.getGlobalTopScores(limit));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/me/top-scores', (req, res, next) => {
+    try {
+      const player = getPlayerFromRequest(req, repository);
+      if (!player) {
+        return res.json([]);
+      }
+      return res.json(repository.getPlayerTopScores(player.id, 5));
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   app.get('/api/categories', (_req, res, next) => {
     try {
       res.json(repository.getCategories());

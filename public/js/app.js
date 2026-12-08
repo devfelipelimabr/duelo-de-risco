@@ -168,6 +168,8 @@ const els = {
   leaderboardTabs: $('leaderboard-tabs'),
   leaderboardHead: $('leaderboard-head'),
   leaderboardBody: $('leaderboard-body'),
+  myTopScoresBox: $('my-top-scores-box'),
+  myTopScoresList: $('my-top-scores-list'),
 
   // Room Lobby
   roomModeTitle: $('room-mode-title'),
@@ -427,15 +429,94 @@ function updateLobbyModeUI() {
   renderCategoryOptions();
 }
 
+async function refreshMyTopScores() {
+  if (!els.myTopScoresBox || !els.myTopScoresList) return;
+  if (!state.player) {
+    els.myTopScoresBox.classList.add('hidden');
+    return;
+  }
+  try {
+    const scores = await fetchJson('/api/me/top-scores');
+    const list = Array.isArray(scores) ? scores : [];
+    if (!list.length) {
+      els.myTopScoresBox.classList.add('hidden');
+      return;
+    }
+    const shortMode = {
+      duel_1v1: '1v1',
+      elimination: 'Elim.',
+      themed: 'Temático',
+      solo: 'Solo',
+    };
+    els.myTopScoresList.innerHTML = list
+      .slice(0, 5)
+      .map(
+        (s, idx) => `
+          <li class="my-top-score-item">
+            <span class="my-top-score-rank">#${idx + 1}</span>
+            <strong class="my-top-score-val">${formatMoney(s.score)}</strong>
+            <span class="tag ${s.mode === 'solo' ? 'tag-gold' : 'tag-cyan'}">${escapeHtml(shortMode[s.mode] || s.mode)}</span>
+          </li>
+        `
+      )
+      .join('');
+    els.myTopScoresBox.classList.remove('hidden');
+  } catch {
+    els.myTopScoresBox.classList.add('hidden');
+  }
+}
+
 async function refreshLeaderboard() {
-  const isSoloTab = state.leaderboardTab === 'solo';
+  const tab = state.leaderboardTab;
+  const isSoloTab = tab === 'solo';
+  const isTop5Tab = tab === 'top5';
   if (els.leaderboardHead) {
-    els.leaderboardHead.innerHTML = isSoloTab
-      ? '<tr><th>#</th><th>Jogador</th><th>Recorde</th><th>Partidas</th></tr>'
-      : '<tr><th>#</th><th>Jogador</th><th>ELO</th><th>V/D</th></tr>';
+    if (isTop5Tab) {
+      els.leaderboardHead.innerHTML =
+        '<tr><th>#</th><th>Jogador</th><th>Placar</th><th>Modo</th></tr>';
+    } else if (isSoloTab) {
+      els.leaderboardHead.innerHTML =
+        '<tr><th>#</th><th>Jogador</th><th>Recorde</th><th>Partidas</th></tr>';
+    } else {
+      els.leaderboardHead.innerHTML =
+        '<tr><th>#</th><th>Jogador</th><th>ELO</th><th>V/D</th></tr>';
+    }
   }
 
+  refreshMyTopScores();
+
   try {
+    if (isTop5Tab) {
+      const data = await fetchJson('/api/leaderboard/top-scores?limit=20');
+      const rows = Array.isArray(data) ? data : [];
+      if (!rows.length) {
+        els.leaderboardBody.innerHTML =
+          '<tr><td colspan="4" class="empty-state">Nenhum placar registrado ainda.</td></tr>';
+        return;
+      }
+      const shortMode = {
+        duel_1v1: '1v1',
+        elimination: 'Elim.',
+        themed: 'Temático',
+        solo: 'Solo',
+      };
+      els.leaderboardBody.innerHTML = rows
+        .map((row, idx) => {
+          const isMe = state.player && row.playerId === state.player.id;
+          const rankCls = idx < 3 ? `rank-${idx + 1}` : '';
+          return `
+            <tr class="${isMe ? 'is-me' : ''}">
+              <td class="rank-num ${rankCls}">#${idx + 1}</td>
+              <td><strong>${escapeHtml(row.username)}</strong></td>
+              <td class="rank-num" style="color: var(--gold-bright)">${formatMoney(row.score)}</td>
+              <td><span class="tag ${row.mode === 'solo' ? 'tag-gold' : 'tag-cyan'}">${escapeHtml(shortMode[row.mode] || row.mode)}</span></td>
+            </tr>
+          `;
+        })
+        .join('');
+      return;
+    }
+
     if (isSoloTab) {
       const data = await fetchJson('/api/leaderboard/solo');
       const rows = Array.isArray(data) ? data : data.leaderboard || [];

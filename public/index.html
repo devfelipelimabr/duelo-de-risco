@@ -252,11 +252,20 @@
             </div>
             <div id="leaderboard-tabs" class="leaderboard-tabs" role="tablist">
               <button type="button" class="lb-tab active" data-lb-tab="pvp" role="tab" aria-selected="true">
-                Ranking PvP (ELO)
+                PvP (ELO)
               </button>
               <button type="button" class="lb-tab" data-lb-tab="solo" role="tab" aria-selected="false">
-                Recordes Solo (R$)
+                Solo (R$)
               </button>
+              <button type="button" class="lb-tab" data-lb-tab="top5" role="tab" aria-selected="false">
+                🏅 Top 5
+              </button>
+            </div>
+            <div id="my-top-scores-box" class="my-top-scores-box hidden">
+              <div class="my-top-scores-head">
+                <span>🏅 Seus 5 Maiores Placares</span>
+              </div>
+              <ol id="my-top-scores-list" class="my-top-scores-list"></ol>
             </div>
             <div class="leaderboard-wrap">
               <table class="leaderboard-table">

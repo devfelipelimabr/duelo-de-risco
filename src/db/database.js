@@ -106,6 +106,19 @@ export function createSchema(db) {
       FOREIGN KEY (question_id) REFERENCES questions(id)
     );
 
+    CREATE TABLE IF NOT EXISTS player_top_scores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER NOT NULL,
+      match_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      theme TEXT,
+      score INTEGER NOT NULL,
+      achieved_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(player_id, match_id),
+      FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+      FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_questions_category_difficulty
       ON questions (category, difficulty);
 
@@ -117,6 +130,9 @@ export function createSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_sessions_player_id
       ON sessions (player_id);
+
+    CREATE INDEX IF NOT EXISTS idx_player_top_scores_player_score
+      ON player_top_scores (player_id, score DESC, achieved_at DESC);
   `);
 
   // Safe migration for existing databases created before Google OAuth columns
