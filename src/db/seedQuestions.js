@@ -2,6 +2,7 @@ import { EXTRA_SEED_QUESTIONS } from './seedQuestionsExtra.js';
 import { PACK3_SEED_QUESTIONS } from './seedQuestionsPack3.js';
 import { PACK4_SEED_QUESTIONS } from './seedQuestionsPack4.js';
 import { PACK5_SEED_QUESTIONS } from './seedQuestionsPack5.js';
+import { PACK6_SEED_QUESTIONS } from './seedQuestionsPack6.js';
 
 export const CATEGORIES = [
   'Conhecimentos Gerais',
@@ -860,6 +861,7 @@ export const SEED_QUESTIONS = balanceSeedOptions([
   ...PACK3_SEED_QUESTIONS,
   ...PACK4_SEED_QUESTIONS,
   ...PACK5_SEED_QUESTIONS,
+  ...PACK6_SEED_QUESTIONS,
 ]);
 
 export function seedQuestions(db) {
