@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duelo-de-risco-v13';
+const CACHE_NAME = 'duelo-de-risco-v14';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -6,7 +6,8 @@ const STATIC_ASSETS = [
   '/js/app.js',
   '/js/sound.js',
   '/manifest.webmanifest',
-  '/icons/icon.svg',
+  '/icons/emblem-128.png',
+  '/icons/logo.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',

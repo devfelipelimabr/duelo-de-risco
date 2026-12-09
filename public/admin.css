@@ -820,3 +820,17 @@ textarea.input {
     transition-duration: 0.01ms !important;
   }
 }
+
+.brand-emblem {
+  overflow: hidden;
+  padding: 0;
+  background: #070b1a;
+  border: 1px solid rgba(0, 229, 255, 0.35);
+}
+
+.brand-emblem img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
