@@ -132,7 +132,7 @@ function assertNoSecretKeys(obj, pathPrefix = 'root') {
 // ============================================================================
 // 1. SQLite Schema & Seeded Question Bank
 // ============================================================================
-test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties 1-5, balanced A/B/C/D, and difficulty curve', () => {
+test('SQLite schema, 960 Portuguese questions across 9 categories & difficulties 1-5, balanced A/B/C/D, and difficulty curve', () => {
   const repo = createRepository(':memory:');
   try {
     repo.initDb();
@@ -147,21 +147,22 @@ test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties
       assert.ok(tables.includes(expectedTable), `Missing SQLite table: ${expectedTable}`);
     }
 
-    // Verify 900 seeded questions across all 8 categories
+    // Verify 960 seeded questions across all 9 categories
     const categories = repo.getCategories();
     const expectedCategories = [
       'Ciência',
       'Conhecimentos Gerais',
       'Constituição Federal (CF/88)',
       'Cultura Pop',
+      'Código de Ética (Dec. 1.171)',
       'Estatuto das GCM (Lei 13.022)',
       'Games',
       'Geografia',
       'História',
     ];
-    assert.equal(categories.length, 8, 'Expected exactly 8 categories');
+    assert.equal(categories.length, 9, 'Expected exactly 9 categories');
     const totalQuestions = categories.reduce((sum, c) => sum + c.count, 0);
-    assert.equal(totalQuestions, 900, `Expected exactly 900 questions, got ${totalQuestions}`);
+    assert.equal(totalQuestions, 960, `Expected exactly 960 questions, got ${totalQuestions}`);
 
     for (const cat of expectedCategories) {
       const entry = categories.find((c) => c.category === cat);
@@ -175,8 +176,12 @@ test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties
       assert.deepEqual(diffs, [1, 2, 3, 4, 5], `Category "${cat}" missing difficulty levels`);
     }
 
-    // Verify Estatuto das GCM (Lei 13.022) and Constituição Federal (CF/88) each have 60 questions (12 per difficulty 1..5)
-    for (const legalCat of ['Estatuto das GCM (Lei 13.022)', 'Constituição Federal (CF/88)']) {
+    // Verify Estatuto das GCM (Lei 13.022), Constituição Federal (CF/88), and Código de Ética (Dec. 1.171) each have 60 questions (12 per difficulty 1..5)
+    for (const legalCat of [
+      'Estatuto das GCM (Lei 13.022)',
+      'Constituição Federal (CF/88)',
+      'Código de Ética (Dec. 1.171)',
+    ]) {
       const legalEntry = categories.find((c) => c.category === legalCat);
       assert.equal(legalEntry?.count, 60, `Expected exactly 60 questions in ${legalCat}`);
       const legalByDiff = repo.db
@@ -197,11 +202,11 @@ test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties
       );
     }
 
-    // Verify question structure integrity, uniqueness, and balanced A/B/C/D distribution (225 each)
+    // Verify question structure integrity, uniqueness, and balanced A/B/C/D distribution (240 each)
     const allRows = repo.db.prepare('SELECT * FROM questions').all();
-    assert.equal(allRows.length, 900);
+    assert.equal(allRows.length, 960);
     const uniquePrompts = new Set(allRows.map((r) => r.prompt.trim().toLowerCase()));
-    assert.equal(uniquePrompts.size, 900, 'All 900 prompts must be unique');
+    assert.equal(uniquePrompts.size, 960, 'All 960 prompts must be unique');
     const optionIndexCounts = [0, 0, 0, 0];
     for (const row of allRows) {
       const options = JSON.parse(row.options_json);
@@ -210,7 +215,7 @@ test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties
       optionIndexCounts[row.correct_index] += 1;
       assert.ok(typeof row.explanation === 'string' && row.explanation.trim().length > 5);
     }
-    assert.deepEqual(optionIndexCounts, [225, 225, 225, 225], 'Expected balanced 225/225/225/225 A/B/C/D distribution');
+    assert.deepEqual(optionIndexCounts, [240, 240, 240, 240], 'Expected balanced 240/240/240/240 A/B/C/D distribution');
 
     // Verify difficulty curve ordering (5 questions: 1 -> 5, distinct IDs)
     const matchQuestions = repo.getQuestionsForMatch({ count: 5 });
@@ -226,12 +231,16 @@ test('SQLite schema, 900 Portuguese questions across 8 categories & difficulties
     assert.equal(matchQuestions[0].difficulty, 1);
     assert.equal(matchQuestions[matchQuestions.length - 1].difficulty, 5);
 
-    // Verify themed selection filters by category (Games, Estatuto das GCM & Constituição Federal)
+    // Verify themed selection filters by category (Games, Estatuto das GCM, Constituição Federal & Código de Ética)
     const gamesQuestions = repo.getQuestionsForMatch({ category: 'Games', count: 5 });
     assert.equal(gamesQuestions.length, 5);
     assert.ok(gamesQuestions.every((q) => q.category === 'Games'));
 
-    for (const legalCat of ['Estatuto das GCM (Lei 13.022)', 'Constituição Federal (CF/88)']) {
+    for (const legalCat of [
+      'Estatuto das GCM (Lei 13.022)',
+      'Constituição Federal (CF/88)',
+      'Código de Ética (Dec. 1.171)',
+    ]) {
       const legalQuestions = repo.getQuestionsForMatch({ category: legalCat, count: 5 });
       assert.equal(legalQuestions.length, 5);
       assert.ok(legalQuestions.every((q) => q.category === legalCat));
@@ -770,7 +779,7 @@ test('Static frontend assets return 200, REST endpoints work, and WS message typ
     assert.deepEqual(Object.keys(modes).sort(), ['duel_1v1', 'elimination', 'solo', 'themed']);
 
     const categories = await (await fetch(`${url}/api/categories`)).json();
-    assert.equal(categories.length, 8);
+    assert.equal(categories.length, 9);
     assert.ok(
       categories.some((c) => c.category === 'Estatuto das GCM (Lei 13.022)' && c.count === 60),
       'Expected /api/categories to include Estatuto das GCM (Lei 13.022) with 60 questions'
@@ -778,6 +787,10 @@ test('Static frontend assets return 200, REST endpoints work, and WS message typ
     assert.ok(
       categories.some((c) => c.category === 'Constituição Federal (CF/88)' && c.count === 60),
       'Expected /api/categories to include Constituição Federal (CF/88) with 60 questions'
+    );
+    assert.ok(
+      categories.some((c) => c.category === 'Código de Ética (Dec. 1.171)' && c.count === 60),
+      'Expected /api/categories to include Código de Ética (Dec. 1.171) with 60 questions'
     );
 
     const rooms = await (await fetch(`${url}/api/rooms`)).json();
@@ -1615,7 +1628,7 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
     assert.ok(soloR2.state.me.score >= 1000, `Expected full Solo score >= 1000, got ${soloR2.state.me.score}`);
     c1.send({ type: 'leave_room', roomId: soloR1.state.roomId });
 
-    // B) PvP Matchmaking 1v1: combines both players' bans (2 + 2 = 4 banned, 4 active) & applies proportional 6/8 factor
+    // B) PvP Matchmaking 1v1: combines both players' bans (2 + 2 = 4 banned, 5 active) & applies proportional 7/9 factor
     cursor = c1.messages.length;
     c1.send({
       type: 'queue_join',
@@ -1635,7 +1648,7 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       'pvp combined bans prep'
     );
     assert.equal(matchMsg.state.excludedCategories.length, 4);
-    assert.ok(Math.abs(matchMsg.state.me.banScoreFactor - 6 / 8) < 0.001);
+    assert.ok(Math.abs(matchMsg.state.me.banScoreFactor - 7 / 9) < 0.001);
     const pvpRoom = appServer.roomManager.getRoom(matchMsg.state.roomId);
     assert.ok(
       pvpRoom.questions.every((q) =>
@@ -1644,18 +1657,20 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
           'Cultura Pop',
           'Estatuto das GCM (Lei 13.022)',
           'Constituição Federal (CF/88)',
+          'Código de Ética (Dec. 1.171)',
         ].includes(q.category)
       ),
-      'PvP 1v1 must only serve questions from the 4 remaining non-banned categories'
+      'PvP 1v1 must only serve questions from the 5 remaining non-banned categories'
     );
 
-    // C) Conflict resolution: 6 players ban all 8 categories -> at most 6 excluded (min 2 active)
+    // C) Conflict resolution: 7 players ban all 9 categories -> at most 7 excluded (min 2 active)
     const pA = appServer.repository.getOrCreatePlayer('ElimBanA');
     const pB = appServer.repository.getOrCreatePlayer('ElimBanB');
     const pC = appServer.repository.getOrCreatePlayer('ElimBanC');
     const pD = appServer.repository.getOrCreatePlayer('ElimBanD');
     const pE = appServer.repository.getOrCreatePlayer('ElimBanE');
     const pF = appServer.repository.getOrCreatePlayer('ElimBanF');
+    const pG = appServer.repository.getOrCreatePlayer('ElimBanG');
     const created = appServer.roomManager.createRoom(pA, {
       mode: 'elimination',
       excludedCategories: ['Games', 'História'],
@@ -1670,12 +1685,15 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       excludedCategories: ['Estatuto das GCM (Lei 13.022)', 'Constituição Federal (CF/88)'],
     });
     appServer.roomManager.joinRoomByCode(pE, created.code, {
-      excludedCategories: ['Games', 'Ciência'],
+      excludedCategories: ['Código de Ética (Dec. 1.171)', 'Games'],
     });
     appServer.roomManager.joinRoomByCode(pF, created.code, {
-      excludedCategories: ['História', 'Constituição Federal (CF/88)'],
+      excludedCategories: ['Ciência', 'História'],
     });
-    assert.equal(created.room.excludedCategories.length, 6);
+    appServer.roomManager.joinRoomByCode(pG, created.code, {
+      excludedCategories: ['Constituição Federal (CF/88)', 'Código de Ética (Dec. 1.171)'],
+    });
+    assert.equal(created.room.excludedCategories.length, 7);
     assert.ok(created.room.excludedCategories.includes('Games'), 'Most-voted ban Games must be excluded');
     assert.ok(created.room.excludedCategories.includes('Ciência'), 'Most-voted ban Ciência must be excluded');
     assert.ok(created.room.excludedCategories.includes('História'), 'Most-voted ban História must be excluded');
@@ -1683,9 +1701,17 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       created.room.excludedCategories.includes('Constituição Federal (CF/88)'),
       'Most-voted ban Constituição Federal (CF/88) must be excluded'
     );
+    assert.ok(
+      created.room.excludedCategories.includes('Código de Ética (Dec. 1.171)'),
+      'Most-voted ban Código de Ética (Dec. 1.171) must be excluded'
+    );
 
-    // D) Themed mode with 'Estatuto das GCM (Lei 13.022)' and 'Constituição Federal (CF/88)': ignores bans, full 100% score
-    for (const [idx, legalTheme] of ['Estatuto das GCM (Lei 13.022)', 'Constituição Federal (CF/88)'].entries()) {
+    // D) Themed mode with 'Estatuto das GCM (Lei 13.022)', 'Constituição Federal (CF/88)', and 'Código de Ética (Dec. 1.171)': ignores bans, full 100% score
+    for (const [idx, legalTheme] of [
+      'Estatuto das GCM (Lei 13.022)',
+      'Constituição Federal (CF/88)',
+      'Código de Ética (Dec. 1.171)',
+    ].entries()) {
       const pT1 = appServer.repository.getOrCreatePlayer(`ThemedLegalA${idx}`);
       const pT2 = appServer.repository.getOrCreatePlayer(`ThemedLegalB${idx}`);
       const themedCreated = appServer.roomManager.createRoom(pT1, {

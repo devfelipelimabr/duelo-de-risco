@@ -8,6 +8,8 @@ import { GCM_PART1_SEED_QUESTIONS } from './seedQuestionsGcmPart1.js';
 import { GCM_PART2_SEED_QUESTIONS } from './seedQuestionsGcmPart2.js';
 import { CF88_PART1_SEED_QUESTIONS } from './seedQuestionsCf88Part1.js';
 import { CF88_PART2_SEED_QUESTIONS } from './seedQuestionsCf88Part2.js';
+import { ETICA_PART1_SEED_QUESTIONS } from './seedQuestionsEticaPart1.js';
+import { ETICA_PART2_SEED_QUESTIONS } from './seedQuestionsEticaPart2.js';
 
 export const CATEGORIES = [
   'Conhecimentos Gerais',
@@ -18,6 +20,7 @@ export const CATEGORIES = [
   'Geografia',
   'Estatuto das GCM (Lei 13.022)',
   'Constituição Federal (CF/88)',
+  'Código de Ética (Dec. 1.171)',
 ];
 
 const BASE_SEED_QUESTIONS = [
@@ -874,6 +877,8 @@ export const SEED_QUESTIONS = balanceSeedOptions([
   ...GCM_PART2_SEED_QUESTIONS,
   ...CF88_PART1_SEED_QUESTIONS,
   ...CF88_PART2_SEED_QUESTIONS,
+  ...ETICA_PART1_SEED_QUESTIONS,
+  ...ETICA_PART2_SEED_QUESTIONS,
 ]);
 
 export function seedQuestions(db) {
