@@ -413,6 +413,8 @@ export function createRoomManager(repository, options = {}) {
         return room.submitDecisiveChoice(playerId, action.choice ?? action.decision);
       case 'stop_solo':
         return room.stopSolo(playerId);
+      case 'continue_round_result':
+        return room.acknowledgeRoundResult(playerId);
       case 'update_room_categories':
         return room.updateAllowedCategories(
           playerId,

@@ -107,6 +107,7 @@ export class MatchRoom {
     this.roundState = null;
     this.roundHistory = [];
     this.lastRoundResult = null;
+    this.roundResultReadyIds = new Set();
     this.finalSummary = null;
 
     this.soloStoppedEarly = false;
@@ -528,6 +529,11 @@ export class MatchRoom {
         this._resolveCurrentRound();
         return { ok: true, removed: false, forfeited: true };
       }
+    } else if (this.phase === 'round_result') {
+      this.roundResultReadyIds.delete(playerId);
+      if (this._checkAllRoundResultReady()) {
+        return { ok: true, removed: false, forfeited: true };
+      }
     } else if (this.phase === 'decisive_choice') {
       player.decisiveChoice = 'guarantee';
       if (alivePlayers.every((p) => p.decisiveChoice !== null)) {
@@ -544,6 +550,11 @@ export class MatchRoom {
     const player = this.players.get(playerId);
     if (!player) return;
     player.connected = connected;
+    if (!connected && this.phase === 'round_result') {
+      if (this._checkAllRoundResultReady()) {
+        return;
+      }
+    }
     this._emitState();
   }
 
@@ -1200,26 +1211,82 @@ export class MatchRoom {
     this.roundState = null;
 
     this.phase = 'round_result';
+    this.roundResultReadyIds.clear();
     this.phaseStartedAt = Date.now();
     this.phaseEndsAt = this.phaseStartedAt + this.timers.roundResultMs;
 
     this._emitState();
 
     this._schedule(() => {
-      if (this.phase !== 'round_result') return;
-      const survivors = this._getSurvivingPlayers();
-      const isLastRoundDone = this.currentRound >= this.totalRounds;
-      const eliminationFinished = this.mode === 'elimination' && survivors.length <= 1;
-      const soloFinished = this.mode === 'solo' && this.soloEndedByWrongAnswer;
-
-      if (isLastRoundDone || eliminationFinished || soloFinished || survivors.length === 0) {
-        this._finishMatch();
-      } else if (this.currentRound === this.totalRounds - 1 && this.totalRounds >= 2) {
-        this._enterDecisiveChoicePhase();
-      } else {
-        this._startNextRound();
-      }
+      this._advanceFromRoundResult();
     }, this.timers.roundResultMs);
+  }
+
+  _getRoundResultNextAction() {
+    const survivors = this._getSurvivingPlayers();
+    const isLastRoundDone = this.currentRound >= this.totalRounds;
+    const eliminationFinished = this.mode === 'elimination' && survivors.length <= 1;
+    const soloFinished = this.mode === 'solo' && this.soloEndedByWrongAnswer;
+
+    if (isLastRoundDone || eliminationFinished || soloFinished || survivors.length === 0) {
+      return 'finish';
+    }
+    if (this.currentRound === this.totalRounds - 1 && this.totalRounds >= 2) {
+      return 'decisive_choice';
+    }
+    return 'next_round';
+  }
+
+  _getRequiredRoundResultHumanIds() {
+    const connectedHumans = [...this.players.values()].filter((p) => !p.isBot && p.connected);
+    if (connectedHumans.length === 0) return [];
+    const nextAction = this._getRoundResultNextAction();
+    if (nextAction === 'finish') {
+      return connectedHumans.map((p) => p.id);
+    }
+    const aliveConnectedHumans = connectedHumans.filter((p) => !p.eliminated);
+    return (aliveConnectedHumans.length > 0 ? aliveConnectedHumans : connectedHumans).map((p) => p.id);
+  }
+
+  _checkAllRoundResultReady() {
+    if (this.phase !== 'round_result') return false;
+    const requiredIds = this._getRequiredRoundResultHumanIds();
+    if (requiredIds.length === 0) return false;
+    if (requiredIds.every((id) => this.roundResultReadyIds.has(id))) {
+      this._advanceFromRoundResult();
+      return true;
+    }
+    return false;
+  }
+
+  _advanceFromRoundResult() {
+    if (this.phase !== 'round_result') return;
+    this._clearAllTimers();
+    this.roundResultReadyIds.clear();
+    const nextAction = this._getRoundResultNextAction();
+    if (nextAction === 'finish') {
+      this._finishMatch();
+    } else if (nextAction === 'decisive_choice') {
+      this._enterDecisiveChoicePhase();
+    } else {
+      this._startNextRound();
+    }
+  }
+
+  acknowledgeRoundResult(playerId) {
+    if (this.phase !== 'round_result') {
+      return { ok: true, ignored: true };
+    }
+    const player = this.players.get(playerId);
+    if (!player) {
+      return { ok: false, error: 'Jogador não está na sala.' };
+    }
+    this.roundResultReadyIds.add(playerId);
+    if (this._checkAllRoundResultReady()) {
+      return { ok: true, advanced: true };
+    }
+    this._emitState();
+    return { ok: true, advanced: false };
   }
 
   _enterDecisiveChoicePhase() {
@@ -1564,6 +1631,20 @@ export class MatchRoom {
       abilityLog: isQuestionPhase ? [...rs.abilityLog] : [],
       lastRoundResult:
         this.phase === 'round_result' || this.phase === 'finished' ? this.lastRoundResult : null,
+      roundResultAck:
+        this.phase === 'round_result'
+          ? (() => {
+              const requiredIds = this._getRequiredRoundResultHumanIds();
+              const readyCount = requiredIds.filter((id) => this.roundResultReadyIds.has(id)).length;
+              return {
+                readyCount,
+                requiredCount: requiredIds.length,
+                meReady: this.roundResultReadyIds.has(playerId),
+                canContinue: requiredIds.includes(playerId),
+                nextAction: this._getRoundResultNextAction(),
+              };
+            })()
+          : null,
       finalSummary: this.phase === 'finished' ? this.finalSummary : null,
       ...(this.mode === 'solo'
         ? {

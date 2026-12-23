@@ -137,7 +137,7 @@ export function getRiskTier(roundNumber, totalRounds, mode = null) {
 export const DEFAULT_TIMERS = {
   prepMs: 15000,
   abilityWindowMs: 6000,
-  roundResultMs: 4000,
+  roundResultMs: 60000,
   decisiveChoiceMs: 10000,
   botPrepDelayMs: 600,
   botAbilityDelayMs: 1200,

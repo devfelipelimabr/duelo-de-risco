@@ -20,6 +20,7 @@ const ROOM_ACTION_TYPES = new Set([
   'submit_answer',
   'decisive_choice',
   'stop_solo',
+  'continue_round_result',
   'update_room_categories',
   'leave_room',
 ]);

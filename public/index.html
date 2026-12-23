@@ -538,8 +538,18 @@
   </main>
 
   <!-- ==================== ROUND RESULT OVERLAY ==================== -->
-  <div id="overlay-round-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div id="overlay-round-result" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="result-correct-answer">
     <div class="glass-card modal-card round-result-card">
+      <button
+        id="btn-round-result-close"
+        class="icon-btn round-result-close-btn"
+        type="button"
+        aria-label="Fechar resultado e continuar"
+        title="Fechar e continuar (Enter)"
+      >
+        ✕
+      </button>
+
       <div class="result-header">
         <span id="result-badge" class="result-badge">RESULTADO DA RODADA</span>
         <h3 id="result-correct-answer" class="result-correct-answer"></h3>
@@ -549,10 +559,15 @@
       <div id="result-players-list" class="result-players-list"></div>
 
       <div class="result-footer">
-        <button id="btn-stop-solo-overlay" class="btn btn-stop-solo btn-sm hidden" type="button">
-          🛑 Parar e Garantir (R$ 0)
-        </button>
-        <span id="result-countdown" class="section-sub">Próxima fase em breve...</span>
+        <div class="result-footer-actions">
+          <button id="btn-round-result-continue" class="btn btn-gold btn-round-continue" type="button">
+            Continuar
+          </button>
+          <button id="btn-stop-solo-overlay" class="btn btn-stop-solo btn-sm hidden" type="button">
+            🛑 Parar e Garantir (R$ 0)
+          </button>
+        </div>
+        <span id="result-countdown" class="result-countdown-text">Fecha automaticamente em 60s</span>
       </div>
     </div>
   </div>

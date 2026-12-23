@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
 import { createRepository } from '../src/db/repository.js';
+import { DEFAULT_TIMERS } from '../src/game/constants.js';
 import { MatchRoom } from '../src/game/MatchRoom.js';
 import { createAppServer } from '../src/server.js';
 
@@ -2114,4 +2115,218 @@ test('User Feedback Area: validates input, enforces rate limit, persists guest/a
     await appServer.stop();
   }
 });
+
+// ============================================================================
+// 15. Round Result Overlay: 60s Default & User-Controlled Continue (Solo & PvP)
+// ============================================================================
+test('Round Result Overlay: defaults to 60s and advances immediately on user Continue (Solo, PvP consensus, bots, disconnect)', async () => {
+  // 1. Default timer is exactly 60 seconds (1 minute)
+  assert.equal(DEFAULT_TIMERS.roundResultMs, 60000);
+
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: { ...FAST_TIMERS, roundTimeMs: 4000, roundResultMs: 60000 },
+  });
+  const { wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await c1.connect();
+    await c2.connect();
+
+    c1.send({ type: 'auth', username: 'ReaderOne' });
+    await c1.waitFor((m) => m.type === 'auth_ok');
+    c2.send({ type: 'auth', username: 'ReaderTwo' });
+    await c2.waitFor((m) => m.type === 'auth_ok');
+
+    // A) Solo mode: enters round_result with ~60s window and advances immediately on continue_round_result
+    let cursor = c1.messages.length;
+    c1.send({ type: 'start_solo' });
+    const soloR1 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'question' && m.state.currentRound === 1,
+      cursor,
+      3000,
+      'solo r1'
+    );
+    const soloRoom = appServer.roomManager.getRoom(soloR1.state.roomId);
+
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'submit_answer',
+      roomId: soloRoom.id,
+      optionIndex: soloRoom.roundState.question.correctIndex,
+    });
+    const soloRes = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === soloRoom.id && m.state.phase === 'round_result',
+      cursor,
+      3000,
+      'solo round_result'
+    );
+    assert.ok(soloRes.state.phaseEndsAt - soloRes.state.phaseStartedAt >= 59000);
+    assert.deepEqual(soloRes.state.roundResultAck, {
+      readyCount: 0,
+      requiredCount: 1,
+      meReady: false,
+      canContinue: true,
+      nextAction: 'next_round',
+    });
+
+    // Advance immediately on user decision (no 60s wait!)
+    cursor = c1.messages.length;
+    c1.send({ type: 'continue_round_result', roomId: soloRoom.id });
+    const soloR2 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === soloRoom.id && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      2000,
+      'solo r2 after continue'
+    );
+    assert.equal(soloR2.state.currentRound, 2);
+    c1.send({ type: 'leave_room', roomId: soloRoom.id });
+
+    // B) PvP 1v1 (2 humans): requires BOTH humans to click Continue before advancing
+    cursor = c1.messages.length;
+    c1.send({ type: 'create_room', mode: 'duel_1v1' });
+    const pvpLobby = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'lobby',
+      cursor,
+      3000,
+      'pvp continue lobby'
+    );
+    const pvpRoomId = pvpLobby.state.roomId;
+
+    c2.send({ type: 'join_room', code: pvpLobby.state.code });
+    await c2.waitFor((m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.players.length === 2);
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'start_match', roomId: pvpRoomId });
+    await c1.waitForNext((m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'prep', cursor, 3000, 'pvp prep');
+    c1.send({ type: 'select_loadout', roomId: pvpRoomId, abilities: ['escudo', 'cartas', 'nevoa'] });
+    c2.send({ type: 'select_loadout', roomId: pvpRoomId, abilities: ['escudo', 'cartas', 'pressao'] });
+
+    const pvpR1 = await c1.waitFor((m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'question' && m.state.currentRound === 1);
+    const pvpRoom = appServer.roomManager.getRoom(pvpRoomId);
+    const correctIdx = pvpRoom.roundState.question.correctIndex;
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'submit_answer', roomId: pvpRoomId, optionIndex: correctIdx });
+    c2.send({ type: 'submit_answer', roomId: pvpRoomId, optionIndex: correctIdx });
+    const pvpRes = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'round_result',
+      cursor,
+      3000,
+      'pvp r1 round_result'
+    );
+    assert.equal(pvpRes.state.roundResultAck.requiredCount, 2);
+    assert.equal(pvpRes.state.roundResultAck.readyCount, 0);
+
+    // Player 1 clicks Continue -> stays in round_result waiting for Player 2 (1/2)
+    cursor = c1.messages.length;
+    let c2Cursor = c2.messages.length;
+    c1.send({ type: 'continue_round_result', roomId: pvpRoomId });
+    const waitStateP1 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.roundResultAck?.readyCount === 1,
+      cursor,
+      2000,
+      'p1 waiting for p2'
+    );
+    assert.equal(waitStateP1.state.phase, 'round_result');
+    assert.equal(waitStateP1.state.roundResultAck.meReady, true);
+    const waitStateP2 = await c2.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.roundResultAck?.readyCount === 1,
+      c2Cursor,
+      2000,
+      'p2 sees 1/2 ready'
+    );
+    assert.equal(waitStateP2.state.roundResultAck.meReady, false);
+
+    // Player 2 clicks Continue -> immediately advances to Round 2
+    cursor = c1.messages.length;
+    c2.send({ type: 'continue_round_result', roomId: pvpRoomId });
+    const pvpR2 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      2000,
+      'pvp r2 after both continue'
+    );
+    assert.equal(pvpR2.state.currentRound, 2);
+
+    // C) Disconnect during round_result does NOT stall remaining human who already confirmed
+    const correctIdx2 = pvpRoom.roundState.question.correctIndex;
+    cursor = c1.messages.length;
+    c1.send({ type: 'submit_answer', roomId: pvpRoomId, optionIndex: correctIdx2 });
+    c2.send({ type: 'submit_answer', roomId: pvpRoomId, optionIndex: correctIdx2 });
+    await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'round_result' && m.state.currentRound === 2,
+      cursor,
+      3000,
+      'pvp r2 round_result'
+    );
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'continue_round_result', roomId: pvpRoomId });
+    await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.roundResultAck?.readyCount === 1,
+      cursor,
+      2000,
+      'p1 ready r2'
+    );
+
+    cursor = c1.messages.length;
+    await c2.close();
+    const pvpR3 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === pvpRoomId && m.state.phase === 'question' && m.state.currentRound === 3,
+      cursor,
+      2000,
+      'pvp r3 immediately after rival disconnects'
+    );
+    assert.equal(pvpR3.state.currentRound, 3);
+    c1.send({ type: 'leave_room', roomId: pvpRoomId });
+
+    // D) PvP vs Bot: bot does NOT block Continue (requiredCount === 1)
+    cursor = c1.messages.length;
+    c1.send({ type: 'create_room', mode: 'duel_1v1' });
+    const botLobby = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'lobby' && m.state.roomId !== pvpRoomId,
+      cursor,
+      3000,
+      'bot duel lobby'
+    );
+    const botRoomId = botLobby.state.roomId;
+    c1.send({ type: 'add_bot', roomId: botRoomId });
+    await c1.waitFor((m) => m.type === 'room_state' && m.state.roomId === botRoomId && m.state.players.length === 2);
+    c1.send({ type: 'start_match', roomId: botRoomId });
+    await c1.waitFor((m) => m.type === 'room_state' && m.state.roomId === botRoomId && m.state.phase === 'prep');
+    c1.send({ type: 'select_loadout', roomId: botRoomId, abilities: ['escudo', 'cartas', 'nevoa'] });
+    await c1.waitFor((m) => m.type === 'room_state' && m.state.roomId === botRoomId && m.state.phase === 'question' && m.state.currentRound === 1);
+    const botRoom = appServer.roomManager.getRoom(botRoomId);
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'submit_answer', roomId: botRoomId, optionIndex: botRoom.roundState.question.correctIndex });
+    const botRes = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === botRoomId && m.state.phase === 'round_result',
+      cursor,
+      3000,
+      'bot duel round_result'
+    );
+    assert.equal(botRes.state.roundResultAck.requiredCount, 1);
+
+    cursor = c1.messages.length;
+    c1.send({ type: 'continue_round_result', roomId: botRoomId });
+    const botR2 = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === botRoomId && m.state.phase === 'question' && m.state.currentRound === 2,
+      cursor,
+      2000,
+      'bot duel r2 immediately after human continues'
+    );
+    assert.equal(botR2.state.currentRound, 2);
+  } finally {
+    await c1.close();
+    await c2.close();
+    await appServer.stop();
+  }
+});
+
 

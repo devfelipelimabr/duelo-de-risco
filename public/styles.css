@@ -2109,11 +2109,57 @@ select:focus {
   box-shadow: 0 6px 22px rgba(46, 229, 157, 0.36);
 }
 
+.round-result-card {
+  position: relative;
+}
+
+.round-result-card .result-header {
+  padding-inline: 36px;
+}
+
+.round-result-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.round-result-close-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .result-footer {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+
+.result-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.btn-round-continue {
+  min-height: 44px;
+  min-width: 190px;
+  padding: 10px 24px;
+  white-space: nowrap;
+}
+
+.result-countdown-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
 }
 
 /* Post-Match Actions & Solo Summary */

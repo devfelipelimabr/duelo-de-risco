@@ -298,6 +298,8 @@ const els = {
 
   // Round Result Overlay
   overlayRoundResult: $('overlay-round-result'),
+  btnRoundResultClose: $('btn-round-result-close'),
+  btnRoundResultContinue: $('btn-round-result-continue'),
   resultBadge: $('result-badge'),
   resultCorrectAnswer: $('result-correct-answer'),
   resultExplanation: $('result-explanation'),
@@ -1687,7 +1689,49 @@ function renderRoundResultOverlay(room) {
     els.btnStopSoloOverlay.textContent = `🛑 Parar e Garantir (${formatMoney(me.score)})`;
   }
 
+  const ack = room.roundResultAck || null;
+  const isWaitingRival = Boolean(ack?.meReady && (ack?.requiredCount ?? 1) > 1);
+  const canClickContinue = ack ? ack.canContinue !== false && !ack.meReady : true;
+  if (els.btnRoundResultContinue) {
+    els.btnRoundResultContinue.disabled = !canClickContinue;
+    if (isWaitingRival) {
+      els.btnRoundResultContinue.textContent = `Aguardando adversário (${ack.readyCount}/${ack.requiredCount})...`;
+    } else if (ack && ack.canContinue === false) {
+      els.btnRoundResultContinue.textContent = `Aguardando jogadores (${ack.readyCount}/${ack.requiredCount})...`;
+    } else if (ack?.nextAction === 'finish') {
+      els.btnRoundResultContinue.textContent = 'Ver Resultado Final';
+    } else if (ack?.nextAction === 'decisive_choice') {
+      els.btnRoundResultContinue.textContent = 'Ir para Pergunta do Milhão';
+    } else {
+      els.btnRoundResultContinue.textContent = 'Continuar';
+    }
+  }
+  if (els.btnRoundResultClose) {
+    els.btnRoundResultClose.disabled = !canClickContinue;
+    els.btnRoundResultClose.classList.toggle('hidden', Boolean(ack && ack.canContinue === false));
+  }
+
+  updateRoundResultCountdownText(room);
   els.overlayRoundResult.classList.remove('hidden');
+}
+
+function updateRoundResultCountdownText(room) {
+  if (!els.resultCountdown || !room) return;
+  const remSec = room.phaseEndsAt
+    ? Math.max(0, Math.ceil((room.phaseEndsAt - Date.now()) / 1000))
+    : 60;
+  const ack = room.roundResultAck || null;
+  const multiHuman = Boolean(ack && ack.requiredCount > 1);
+
+  if (multiHuman && ack.meReady) {
+    els.resultCountdown.textContent = `Aguardando adversário (${ack.readyCount}/${ack.requiredCount}) · fecha em ${remSec}s`;
+  } else if (multiHuman && ack.canContinue === false) {
+    els.resultCountdown.textContent = `Aguardando jogadores (${ack.readyCount}/${ack.requiredCount}) · fecha em ${remSec}s`;
+  } else if (multiHuman && ack.readyCount > 0) {
+    els.resultCountdown.textContent = `${ack.readyCount}/${ack.requiredCount} pronto · fecha automaticamente em ${remSec}s`;
+  } else {
+    els.resultCountdown.textContent = `Fecha automaticamente em ${remSec}s · Enter para continuar`;
+  }
 }
 
 // ---- 6. Decisive Choice Modal (Pergunta do Milhão) ----
@@ -1881,8 +1925,7 @@ function updateTimersUI() {
     const remSec = Math.max(0, Math.ceil((room.phaseEndsAt - now) / 1000));
     els.decisiveTimer.textContent = `${remSec}s`;
   } else if (room.phase === 'round_result' && room.phaseEndsAt) {
-    const remSec = Math.max(0, Math.ceil((room.phaseEndsAt - now) / 1000));
-    els.resultCountdown.textContent = `Próxima rodada em ${remSec}s...`;
+    updateRoundResultCountdownText(room);
   }
 }
 
@@ -2421,6 +2464,57 @@ function bindEvents() {
   };
   els.btnStopSolo.addEventListener('click', handleStopSolo);
   els.btnStopSoloOverlay.addEventListener('click', handleStopSolo);
+
+  // Round Result Overlay: Continue / Close (Button, X, Enter key)
+  const handleContinueRoundResult = () => {
+    const room = state.roomState;
+    if (!room || room.phase !== 'round_result') return;
+    const ack = room.roundResultAck || null;
+    if (ack && (ack.meReady || ack.canContinue === false)) return;
+    if (els.btnRoundResultContinue?.disabled) return;
+
+    sound.click();
+    if (els.btnRoundResultContinue) els.btnRoundResultContinue.disabled = true;
+    if (els.btnRoundResultClose) els.btnRoundResultClose.disabled = true;
+    wsSend({
+      type: 'continue_round_result',
+      roomId: room.roomId || room.id,
+    });
+  };
+
+  if (els.btnRoundResultContinue) {
+    els.btnRoundResultContinue.addEventListener('click', handleContinueRoundResult);
+  }
+  if (els.btnRoundResultClose) {
+    els.btnRoundResultClose.addEventListener('click', handleContinueRoundResult);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!els.overlayRoundResult || els.overlayRoundResult.classList.contains('hidden')) return;
+    if (state.roomState?.phase !== 'round_result') return;
+
+    // Do not intercept Enter when another modal is open or user is typing in a field
+    const higherModalOpen = ['modal-safe-exit', 'modal-feedback', 'modal-tutorial'].some((id) => {
+      const el = $(id);
+      return el && !el.classList.contains('hidden');
+    });
+    if (higherModalOpen) return;
+
+    const active = document.activeElement;
+    if (
+      active &&
+      (active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.tagName === 'SELECT' ||
+        active === els.btnStopSoloOverlay)
+    ) {
+      return;
+    }
+
+    e.preventDefault();
+    handleContinueRoundResult();
+  });
 
   // Decisive Choice Modal
   els.btnDecisiveRisk.addEventListener('click', () => {
