@@ -1590,7 +1590,7 @@ function updateTimersUI() {
     const effects = room.roundEffects || room.me?.roundEffects || {};
     const q = room.question;
     const startedAt = q?.questionStartedAt || room.phaseStartedAt || now;
-    const baseEnd = q?.roundEndsAt || room.phaseEndsAt || startedAt + 18000;
+    const baseEnd = q?.roundEndsAt || room.phaseEndsAt || startedAt + 36000;
     const effectiveEnd = effects.effectiveDeadlineAt || baseEnd;
     const totalMs = Math.max(1000, effectiveEnd - startedAt);
     const remMs = Math.max(0, effectiveEnd - now);

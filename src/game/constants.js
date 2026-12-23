@@ -6,7 +6,7 @@ export const MODES = {
     minPlayers: 2,
     maxPlayers: 2,
     defaultRounds: 5,
-    roundTimeMs: 18000,
+    roundTimeMs: 36000,
   },
   elimination: {
     id: 'elimination',
@@ -15,7 +15,7 @@ export const MODES = {
     minPlayers: 4,
     maxPlayers: 8,
     defaultRounds: 6,
-    roundTimeMs: 16000,
+    roundTimeMs: 32000,
   },
   themed: {
     id: 'themed',
@@ -24,7 +24,7 @@ export const MODES = {
     minPlayers: 2,
     maxPlayers: 4,
     defaultRounds: 5,
-    roundTimeMs: 18000,
+    roundTimeMs: 36000,
   },
   solo: {
     id: 'solo',
@@ -33,7 +33,7 @@ export const MODES = {
     minPlayers: 1,
     maxPlayers: 1,
     defaultRounds: 12,
-    roundTimeMs: 20000,
+    roundTimeMs: 40000,
     isSolo: true,
   },
 };

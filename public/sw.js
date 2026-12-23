@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duelo-de-risco-v17';
+const CACHE_NAME = 'duelo-de-risco-v18';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
