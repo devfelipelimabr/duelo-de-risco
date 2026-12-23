@@ -16,7 +16,7 @@ Jogo competitivo de trivia **PvP e Single-Player** inspirado no estilo *Show do 
   - **Defensivas / Clássicas:** *Escudo*, *Cartas* e *Universitários*
 - **Pergunta do Milhão:** Escolha decisiva entre **Arriscar Tudo** ou **Garantir Vantagem**.
 - **Anti-Cola no Servidor:** Tempo de resposta validado no servidor; `correctIndex` e `explanation` nunca são enviados durante a rodada ativa.
-- **Banco de Perguntas:** 780 perguntas únicas e balanceadas em português divididas igualmente em 6 categorias (`Conhecimentos Gerais`, `História`, `Ciência`, `Cultura Pop`, `Games`, `Geografia`), 5 níveis de dificuldade e alternativas embaralhadas a cada partida.
+- **Banco de Perguntas:** 900 perguntas únicas e balanceadas em português distribuídas em 8 categorias (`Conhecimentos Gerais`, `História`, `Ciência`, `Cultura Pop`, `Games`, `Geografia`, `Estatuto das GCM (Lei 13.022)` e `Constituição Federal (CF/88)`), 5 níveis de dificuldade e alternativas embaralhadas a cada partida.
 - **Autenticação:** Login exclusivo via **Google OAuth 2.0** com sessões em SQLite e cookies `HttpOnly`.
 - **PWA & Áudio:** Instalável no Android/iOS (`manifest.webmanifest`, `sw.js`, ícones) + 4 trilhas musicais adaptativas e efeitos sonoros gerados via Web Audio API.
 
@@ -45,4 +45,4 @@ Acesse `http://localhost:8080`.
 npm test
 ```
 
-Executa a suíte `node:test` cobrindo schema SQLite, banco de 300 perguntas, anti-cola, todas as ajudas táticas, Duelo 1v1 E2E, Eliminação 4 jogadores, Google OAuth, Modo Solo e assets PWA.
+Executa a suíte `node:test` cobrindo schema SQLite, banco de 900 perguntas, anti-cola, todas as ajudas táticas, Duelo 1v1 E2E, Eliminação 4 jogadores, Google OAuth, Modo Solo e assets PWA.

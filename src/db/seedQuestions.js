@@ -4,6 +4,10 @@ import { PACK4_SEED_QUESTIONS } from './seedQuestionsPack4.js';
 import { PACK5_SEED_QUESTIONS } from './seedQuestionsPack5.js';
 import { PACK6_SEED_QUESTIONS } from './seedQuestionsPack6.js';
 import { PACK7_SEED_QUESTIONS } from './seedQuestionsPack7.js';
+import { GCM_PART1_SEED_QUESTIONS } from './seedQuestionsGcmPart1.js';
+import { GCM_PART2_SEED_QUESTIONS } from './seedQuestionsGcmPart2.js';
+import { CF88_PART1_SEED_QUESTIONS } from './seedQuestionsCf88Part1.js';
+import { CF88_PART2_SEED_QUESTIONS } from './seedQuestionsCf88Part2.js';
 
 export const CATEGORIES = [
   'Conhecimentos Gerais',
@@ -12,6 +16,8 @@ export const CATEGORIES = [
   'Cultura Pop',
   'Games',
   'Geografia',
+  'Estatuto das GCM (Lei 13.022)',
+  'Constituição Federal (CF/88)',
 ];
 
 const BASE_SEED_QUESTIONS = [
@@ -864,6 +870,10 @@ export const SEED_QUESTIONS = balanceSeedOptions([
   ...PACK5_SEED_QUESTIONS,
   ...PACK6_SEED_QUESTIONS,
   ...PACK7_SEED_QUESTIONS,
+  ...GCM_PART1_SEED_QUESTIONS,
+  ...GCM_PART2_SEED_QUESTIONS,
+  ...CF88_PART1_SEED_QUESTIONS,
+  ...CF88_PART2_SEED_QUESTIONS,
 ]);
 
 export function seedQuestions(db) {
