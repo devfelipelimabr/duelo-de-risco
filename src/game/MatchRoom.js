@@ -37,6 +37,7 @@ export class MatchRoom {
     totalRounds = null,
     hostId = null,
     isPrivate = false,
+    isMatchmaking = false,
     repository,
     timers = {},
     onStateChange = () => {},
@@ -55,6 +56,7 @@ export class MatchRoom {
     this.totalRounds = Math.max(1, Number(totalRounds) || modeConfig.defaultRounds);
     this.hostId = hostId;
     this.isPrivate = Boolean(isPrivate || modeConfig.isSolo);
+    this.isMatchmaking = Boolean(isMatchmaking);
     this.repository = repository;
     this.onStateChange = onStateChange;
     this.onEvent = onEvent;
@@ -96,8 +98,11 @@ export class MatchRoom {
     this.finishedAt = null;
 
     this.players = new Map();
-    this.playerBans = new Map(); // playerId -> string[]
+    this.playerBans = new Map(); // playerId -> string[] (elimination mode)
+    this.playerSelectedCategories = new Map(); // playerId -> string[] (duel_1v1 mode)
+    this.allowedCategories = [];
     this.excludedCategories = [];
+    this.categoryMatchStrategy = this.mode === 'duel_1v1' ? (this.isMatchmaking ? 'intersection' : 'host') : 'all';
     this.questions = [];
     this.roundState = null;
     this.roundHistory = [];
@@ -152,11 +157,15 @@ export class MatchRoom {
     this.onEvent(this, event);
   }
 
+  _getAllCategoryNames() {
+    return (this.repository?.getCategories?.() || [])
+      .map((c) => (typeof c === 'string' ? c : c.category))
+      .filter(Boolean);
+  }
+
   _sanitizePlayerBans(rawBans) {
     if (!Array.isArray(rawBans)) return [];
-    const validCategories = new Set(
-      (this.repository?.getCategories?.() || []).map((c) => (typeof c === 'string' ? c : c.category))
-    );
+    const validCategories = new Set(this._getAllCategoryNames());
     const unique = [];
     for (const item of rawBans) {
       const clean = String(item || '').trim();
@@ -170,17 +179,122 @@ export class MatchRoom {
     return unique;
   }
 
+  _sanitizeSelectedCategories(rawSelected) {
+    if (!Array.isArray(rawSelected)) return null;
+    const allCategories = this._getAllCategoryNames();
+    const validCategories = new Set(allCategories);
+    const pickedSet = new Set();
+    for (const item of rawSelected) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      if (validCategories.size > 0 && !validCategories.has(clean)) continue;
+      pickedSet.add(clean);
+    }
+    if (allCategories.length > 0) {
+      return allCategories.filter((cat) => pickedSet.has(cat));
+    }
+    return [...pickedSet];
+  }
+
+  _resolvePlayerDuelSelection({ selectedCategories = null, excludedCategories = [] } = {}) {
+    const allCategories = this._getAllCategoryNames();
+    if (Array.isArray(selectedCategories)) {
+      const cleanSelected = this._sanitizeSelectedCategories(selectedCategories);
+      if (cleanSelected && cleanSelected.length > 0) {
+        return cleanSelected;
+      }
+    }
+    if (Array.isArray(excludedCategories) && excludedCategories.length > 0 && allCategories.length > 0) {
+      const excludedSet = new Set(
+        excludedCategories.map((c) => String(c || '').trim()).filter(Boolean)
+      );
+      const remaining = allCategories.filter((cat) => !excludedSet.has(cat));
+      if (remaining.length > 0) {
+        return remaining;
+      }
+    }
+    return [...allCategories];
+  }
+
   _recomputeExcludedCategories() {
+    const allCategories = this._getAllCategoryNames();
+
     if (this.mode === 'solo' || this.theme) {
+      this.allowedCategories = this.theme ? [this.theme] : [...allCategories];
       this.excludedCategories = [];
+      this.categoryMatchStrategy = this.theme ? 'theme' : 'all';
       return;
     }
-    const allCategories = (this.repository?.getCategories?.() || []).map((c) =>
-      typeof c === 'string' ? c : c.category
-    );
+
+    if (this.mode === 'duel_1v1') {
+      if (!this.isMatchmaking) {
+        const hostSelection =
+          this.hostId !== null ? this.playerSelectedCategories.get(this.hostId) : null;
+        const active =
+          Array.isArray(hostSelection) && hostSelection.length > 0
+            ? hostSelection
+            : [...allCategories];
+        const activeSet = new Set(active);
+        this.allowedCategories = allCategories.length > 0
+          ? allCategories.filter((cat) => activeSet.has(cat))
+          : [...active];
+        this.excludedCategories = allCategories.filter((cat) => !activeSet.has(cat));
+        this.categoryMatchStrategy = 'host';
+        return;
+      }
+
+      // Matchmaking queue for duel_1v1: intersection of both players' sets, fallback to union if disjoint
+      const humanSelections = [];
+      for (const p of this.players.values()) {
+        if (p.isBot) continue;
+        const sel = this.playerSelectedCategories.get(p.id);
+        humanSelections.push(
+          Array.isArray(sel) && sel.length > 0 ? new Set(sel) : new Set(allCategories)
+        );
+      }
+
+      if (humanSelections.length === 0) {
+        this.allowedCategories = [...allCategories];
+        this.excludedCategories = [];
+        this.categoryMatchStrategy = 'all';
+        return;
+      }
+
+      if (humanSelections.length === 1) {
+        const onlySet = humanSelections[0];
+        this.allowedCategories = allCategories.filter((cat) => onlySet.has(cat));
+        this.excludedCategories = allCategories.filter((cat) => !onlySet.has(cat));
+        this.categoryMatchStrategy = 'single';
+        return;
+      }
+
+      const intersection = allCategories.filter((cat) =>
+        humanSelections.every((set) => set.has(cat))
+      );
+      if (intersection.length > 0) {
+        const interSet = new Set(intersection);
+        this.allowedCategories = intersection;
+        this.excludedCategories = allCategories.filter((cat) => !interSet.has(cat));
+        this.categoryMatchStrategy = 'intersection';
+      } else {
+        const union = allCategories.filter((cat) =>
+          humanSelections.some((set) => set.has(cat))
+        );
+        const finalAllowed = union.length > 0 ? union : [...allCategories];
+        const unionSet = new Set(finalAllowed);
+        this.allowedCategories = finalAllowed;
+        this.excludedCategories = allCategories.filter((cat) => !unionSet.has(cat));
+        this.categoryMatchStrategy = 'union';
+      }
+      return;
+    }
+
+    // Elimination mode: keep ban voting with MAX_BANNED_CATEGORIES & MIN_ACTIVE_CATEGORIES
     const maxExcludable = Math.max(0, allCategories.length - MIN_ACTIVE_CATEGORIES);
     if (maxExcludable === 0) {
       this.excludedCategories = [];
+      this.allowedCategories = [...allCategories];
+      this.categoryMatchStrategy = 'bans';
       return;
     }
 
@@ -198,27 +312,67 @@ export class MatchRoom {
     });
 
     this.excludedCategories = sorted.slice(0, maxExcludable).map(([cat]) => cat);
+    const excludedSet = new Set(this.excludedCategories);
+    this.allowedCategories = allCategories.filter((cat) => !excludedSet.has(cat));
+    this.categoryMatchStrategy = 'bans';
   }
 
   _getPlayerBanScoreFactor(playerId) {
-    if (this.mode === 'solo' || this.theme) return 1;
+    if (this.mode === 'solo' || this.mode === 'duel_1v1' || this.theme) return 1;
     const bannedCount = (this.playerBans.get(playerId) || []).length;
     if (bannedCount <= 0) return 1;
-    const totalCategories = Math.max(
-      1,
-      (this.repository?.getCategories?.() || []).length || 16
-    );
+    const totalCategories = Math.max(1, this._getAllCategoryNames().length || 16);
     return Math.max(0.1, (totalCategories - bannedCount) / totalCategories);
   }
 
-  addPlayer(player, { excludedCategories = [] } = {}) {
+  updateAllowedCategories(playerId, selectedCategories) {
+    if (this.mode !== 'duel_1v1') {
+      return { ok: false, error: 'Filtro completo de categorias disponível apenas no Duelo 1v1.' };
+    }
+    if (this.phase !== 'lobby') {
+      return { ok: false, error: 'As categorias só podem ser alteradas na sala de espera.' };
+    }
+    if (this.isMatchmaking) {
+      return { ok: false, error: 'Não é possível alterar categorias em partidas de fila rápida.' };
+    }
+    if (this.hostId !== null && playerId !== this.hostId) {
+      return { ok: false, error: 'Apenas o anfitrião pode alterar as categorias da sala.' };
+    }
+
+    const clean = this._sanitizeSelectedCategories(selectedCategories);
+    if (!clean || clean.length === 0) {
+      return { ok: false, error: 'Selecione pelo menos 1 categoria para o Duelo 1v1.' };
+    }
+
+    this.playerSelectedCategories.set(playerId, clean);
+    this._recomputeExcludedCategories();
+    this._emitState();
+    return {
+      ok: true,
+      allowedCategories: [...this.allowedCategories],
+      excludedCategories: [...this.excludedCategories],
+    };
+  }
+
+  addPlayer(player, { excludedCategories = [], selectedCategories = null } = {}) {
     if (this.phase !== 'lobby') {
       return { ok: false, error: 'A partida já foi iniciada.' };
     }
     if (this.players.has(player.id)) {
       const existing = this.players.get(player.id);
       existing.connected = true;
-      if (Array.isArray(excludedCategories) && excludedCategories.length > 0) {
+      if (this.mode === 'duel_1v1') {
+        if (
+          (Array.isArray(selectedCategories) && selectedCategories.length > 0) ||
+          (Array.isArray(excludedCategories) && excludedCategories.length > 0)
+        ) {
+          this.playerSelectedCategories.set(
+            player.id,
+            this._resolvePlayerDuelSelection({ selectedCategories, excludedCategories })
+          );
+          this._recomputeExcludedCategories();
+        }
+      } else if (Array.isArray(excludedCategories) && excludedCategories.length > 0) {
         this.playerBans.set(player.id, this._sanitizePlayerBans(excludedCategories));
         this._recomputeExcludedCategories();
       }
@@ -251,15 +405,22 @@ export class MatchRoom {
     };
 
     this.players.set(state.id, state);
-    if (!state.isBot) {
-      const cleanBans = this._sanitizePlayerBans(excludedCategories);
-      if (cleanBans.length > 0) {
-        this.playerBans.set(state.id, cleanBans);
-      }
-      this._recomputeExcludedCategories();
-    }
     if (this.hostId === null && !state.isBot) {
       this.hostId = state.id;
+    }
+    if (!state.isBot) {
+      if (this.mode === 'duel_1v1') {
+        this.playerSelectedCategories.set(
+          state.id,
+          this._resolvePlayerDuelSelection({ selectedCategories, excludedCategories })
+        );
+      } else {
+        const cleanBans = this._sanitizePlayerBans(excludedCategories);
+        if (cleanBans.length > 0) {
+          this.playerBans.set(state.id, cleanBans);
+        }
+      }
+      this._recomputeExcludedCategories();
     }
 
     this._emitState();
@@ -298,11 +459,12 @@ export class MatchRoom {
     if (this.phase === 'lobby') {
       this.players.delete(playerId);
       this.playerBans.delete(playerId);
-      this._recomputeExcludedCategories();
+      this.playerSelectedCategories.delete(playerId);
       if (this.hostId === playerId) {
         const nextHuman = [...this.players.values()].find((p) => !p.isBot);
         this.hostId = nextHuman ? nextHuman.id : null;
       }
+      this._recomputeExcludedCategories();
       this._emitState();
       return { ok: true, removed: true };
     }
@@ -402,7 +564,10 @@ export class MatchRoom {
     this._recomputeExcludedCategories();
     const questions = this.repository.getQuestionsForMatch({
       category: this.theme || null,
-      excludedCategories: this.theme ? [] : this.excludedCategories,
+      allowedCategories:
+        this.mode === 'duel_1v1' && this.allowedCategories.length > 0 ? this.allowedCategories : null,
+      excludedCategories:
+        this.theme || this.mode === 'duel_1v1' || this.mode === 'solo' ? [] : this.excludedCategories,
       count: this.totalRounds,
     });
 
@@ -1356,7 +1521,12 @@ export class MatchRoom {
           decisiveChoice: self.decisiveChoice,
           hasAnswered: isQuestionPhase ? rs.answers.has(self.id) : false,
           isActiveThisRound: isQuestionPhase ? rs.activePlayerIds.has(self.id) : !self.eliminated,
-          bannedCategories: this.mode === 'solo' || this.theme ? [] : [...(this.playerBans.get(self.id) || [])],
+          bannedCategories:
+            this.mode === 'elimination' ? [...(this.playerBans.get(self.id) || [])] : [],
+          selectedCategories:
+            this.mode === 'duel_1v1'
+              ? [...(this.playerSelectedCategories.get(self.id) || this.allowedCategories)]
+              : undefined,
           banScoreFactor: this._getPlayerBanScoreFactor(self.id),
           roundEffects,
         }
@@ -1368,7 +1538,18 @@ export class MatchRoom {
       mode: this.mode,
       modeInfo: this.modeConfig,
       theme: this.theme,
+      allowedCategories: [...this.allowedCategories],
       excludedCategories: [...this.excludedCategories],
+      categoryFilterMode:
+        this.mode === 'duel_1v1'
+          ? 'include'
+          : this.mode === 'elimination'
+            ? 'ban'
+            : this.theme
+              ? 'theme'
+              : 'all',
+      categoryMatchStrategy: this.categoryMatchStrategy,
+      isMatchmaking: Boolean(this.isMatchmaking),
       hostId: this.hostId,
       phase: this.phase,
       currentRound: this.currentRound,

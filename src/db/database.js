@@ -119,6 +119,22 @@ export function createSchema(db) {
       FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS feedbacks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER,
+      player_name TEXT NOT NULL,
+      player_email TEXT,
+      rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+      category TEXT NOT NULL CHECK(category IN ('suggestion', 'bug', 'question_issue', 'praise')),
+      message TEXT NOT NULL,
+      context_mode TEXT,
+      context_screen TEXT,
+      status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new', 'in_review', 'resolved', 'archived')),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_questions_category_difficulty
       ON questions (category, difficulty);
 
@@ -133,6 +149,12 @@ export function createSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_player_top_scores_player_score
       ON player_top_scores (player_id, score DESC, achieved_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_feedbacks_status_created
+      ON feedbacks (status, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_feedbacks_category_created
+      ON feedbacks (category, created_at DESC);
   `);
 
   // Safe migration for existing databases created before Google OAuth columns

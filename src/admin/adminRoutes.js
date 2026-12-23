@@ -275,5 +275,62 @@ export function registerAdminRoutes(app, { repository, roomManager, publicDir })
     }
   });
 
+  // 6. User Feedbacks Triage
+  const VALID_FEEDBACK_STATUSES = new Set(['new', 'in_review', 'resolved', 'archived']);
+  const VALID_FEEDBACK_CATEGORIES = new Set(['suggestion', 'bug', 'question_issue', 'praise']);
+
+  router.get('/feedback', (req, res, next) => {
+    try {
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+      const result = repository.listFeedbacksAdmin({
+        q: typeof req.query.q === 'string' ? req.query.q : '',
+        status: VALID_FEEDBACK_STATUSES.has(status) ? status : '',
+        category: VALID_FEEDBACK_CATEGORIES.has(category) ? category : '',
+        page: req.query.page ? Number(req.query.page) : 1,
+        limit: req.query.limit ? Number(req.query.limit) : 20,
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/feedback/:id', (req, res, next) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'ID de feedback inválido.' });
+      }
+      const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+      if (!VALID_FEEDBACK_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Status de feedback inválido.' });
+      }
+      const updated = repository.updateFeedbackStatus(id, status);
+      if (!updated) {
+        return res.status(404).json({ error: 'Feedback não encontrado.' });
+      }
+      return res.json(updated);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.delete('/feedback/:id', (req, res, next) => {
+    try {
+      const id = Number.parseInt(req.params.id, 10);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'ID de feedback inválido.' });
+      }
+      const deleted = repository.deleteFeedback(id);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Feedback não encontrado.' });
+      }
+      return res.json({ ok: true, id });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   app.use('/api/admin', router);
 }

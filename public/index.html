@@ -58,6 +58,10 @@
         📲 Instalar
       </button>
 
+      <button id="btn-feedback" class="icon-btn" type="button" aria-label="Enviar Feedback" title="Enviar Feedback">
+        💬
+      </button>
+
       <button id="btn-tutorial" class="icon-btn" type="button" aria-label="Como Jogar" title="Como Jogar (Tutorial)">
         ❓
       </button>
@@ -195,8 +199,31 @@
               </select>
             </div>
 
-            <!-- Ban Categories Picker (up to 2 excluded categories, persisted in localStorage) -->
-            <div id="ban-categories-picker" class="ban-categories-picker">
+            <!-- Full Category Filter for Duelo 1v1 (1..16 categories, 100% score, persisted in localStorage) -->
+            <div id="duel-categories-picker" class="duel-categories-picker">
+              <div class="ban-categories-head">
+                <div class="cat-filter-title-wrap">
+                  <span class="ban-categories-title">Categorias do Duelo 1v1</span>
+                  <span class="cat-meta-sep" aria-hidden="true">·</span>
+                  <strong id="duel-categories-count" class="cat-count-mono">16/16 ativas</strong>
+                  <span class="cat-meta-sep" aria-hidden="true">·</span>
+                  <span class="cat-score-note">100% dos pontos</span>
+                </div>
+                <div class="ban-head-actions">
+                  <button id="btn-duel-filter-help" class="btn-ban-help" type="button" title="Como funciona o filtro de categorias">❓ Como funciona</button>
+                </div>
+              </div>
+              <div id="duel-category-presets" class="category-presets-bar" role="group" aria-label="Atalhos rápidos de categorias">
+                <button type="button" class="preset-btn active" data-preset="all">Todas</button>
+                <button type="button" class="preset-btn" data-preset="concurso">Concurso &amp; Leis</button>
+                <button type="button" class="preset-btn" data-preset="gerais">Gerais &amp; Cultura</button>
+                <button type="button" class="preset-btn" data-preset="invert">Inverter</button>
+              </div>
+              <div id="duel-categories-chips" class="ban-categories-chips" role="group" aria-label="Selecionar categorias do Duelo 1v1"></div>
+            </div>
+
+            <!-- Ban Categories Picker (Elimination mode: up to 2 excluded categories, persisted in localStorage) -->
+            <div id="ban-categories-picker" class="ban-categories-picker hidden">
               <div class="ban-categories-head">
                 <span class="ban-categories-title">🚫 Banir Categorias <strong id="ban-categories-count">(0/2)</strong></span>
                 <div class="ban-head-actions">
@@ -340,6 +367,27 @@
           </div>
         </div>
 
+        <!-- Room Category Filter Panel (visible in Duelo 1v1 rooms; editable by host in private rooms) -->
+        <div id="room-categories-section" class="room-categories-section hidden">
+          <div class="ban-categories-head">
+            <div class="cat-filter-title-wrap">
+              <span class="ban-categories-title">Categorias da Sala</span>
+              <span class="cat-meta-sep" aria-hidden="true">·</span>
+              <strong id="room-categories-count" class="cat-count-mono">16/16 ativas</strong>
+              <span class="cat-meta-sep" aria-hidden="true">·</span>
+              <span id="room-categories-role-hint" class="cat-score-note">Filtro do anfitrião</span>
+            </div>
+          </div>
+          <div id="room-category-presets" class="category-presets-bar hidden" role="group" aria-label="Atalhos de categorias da sala">
+            <button type="button" class="preset-btn" data-room-preset="all">Todas</button>
+            <button type="button" class="preset-btn" data-room-preset="concurso">Concurso &amp; Leis</button>
+            <button type="button" class="preset-btn" data-room-preset="gerais">Gerais &amp; Cultura</button>
+            <button type="button" class="preset-btn" data-room-preset="invert">Inverter</button>
+          </div>
+          <div id="room-categories-chips" class="ban-categories-chips" role="group" aria-label="Categorias ativas na sala"></div>
+          <p id="room-categories-readonly" class="room-categories-readonly hidden"></p>
+        </div>
+
         <div class="room-players-section">
           <div class="section-head">
             <h3>Jogadores na Sala (<span id="room-player-count">0</span>/<span id="room-player-max">2</span>)</h3>
@@ -477,6 +525,9 @@
         <div class="post-match-actions">
           <button id="btn-play-solo-again" class="btn btn-cyan btn-lg hidden" type="button">
             🎯 Jogar Solo Novamente
+          </button>
+          <button id="btn-post-match-feedback" class="btn btn-outline btn-lg" type="button">
+            💬 Avaliar / Feedback
           </button>
           <button id="btn-back-lobby" class="btn btn-gold btn-lg" type="button">
             Voltar ao Lobby
@@ -616,31 +667,16 @@
         </ul>
       </div>
 
-      <!-- Step 5: Filtragem e Banimento de Categorias -->
+      <!-- Step 5: Filtragem e Categorias -->
       <div class="tutorial-step" data-tutorial-step="4">
-        <h2 class="tutorial-heading">Filtragem e Banimento de Categorias</h2>
-        <p class="tutorial-lead">No PvP (<strong>Duelo 1v1</strong> e <strong>Eliminação</strong>), você pode banir até <strong>2 das 16 categorias</strong> no Lobby — com troca justa na pontuação:</p>
-
-        <div class="tutorial-ban-table" aria-label="Penalidade proporcional por categorias banidas">
-          <div class="tutorial-ban-cell">
-            <span class="tutorial-ban-label">0 banidas (16/16)</span>
-            <strong class="tutorial-ban-val ok">100% pts</strong>
-          </div>
-          <div class="tutorial-ban-cell">
-            <span class="tutorial-ban-label">1 banida (15/16)</span>
-            <strong class="tutorial-ban-val warn">-6% pts</strong>
-          </div>
-          <div class="tutorial-ban-cell">
-            <span class="tutorial-ban-label">2 banidas (14/16)</span>
-            <strong class="tutorial-ban-val danger">-13% pts</strong>
-          </div>
-        </div>
+        <h2 class="tutorial-heading">Filtro de Categorias por Modo</h2>
+        <p class="tutorial-lead">Personalize os temas das suas partidas conforme o modo escolhido:</p>
 
         <ul class="tutorial-list tutorial-mode-rules">
-          <li><strong>Penalidade Individual:</strong> Apenas quem baniu categorias tem os pontos reduzidos proporcionalmente; rivais sem bans ganham 100%.</li>
-          <li><strong>Combinação no PvP:</strong> Os bans de todos na sala são combinados e exibidos no lobby, garantindo sempre <strong>no mínimo 2 categorias ativas</strong> (priorizando os mais votados).</li>
+          <li><strong>Duelo 1v1 Rápido (Filtro Completo):</strong> Escolha livremente de <strong>1 a 16 categorias</strong> usando cliques individuais ou atalhos (<em>Todas</em>, <em>Concurso &amp; Leis</em>, <em>Gerais &amp; Cultura</em>) mantendo <strong>100% dos pontos e ELO</strong>.</li>
+          <li><strong>Sala Privada vs. Fila 1v1:</strong> Em salas privadas vale o filtro definido pelo anfitrião (editável na sala de espera). Na fila rápida, o jogo usa as categorias em comum dos dois jogadores (ou a união se não houver sobreposição).</li>
+          <li><strong>Eliminação (4 a 8):</strong> Permite banir até <strong>2 categorias</strong> com penalidade proporcional (-6% por 1 ban, -13% por 2 bans), garantindo mínimo de 2 categorias ativas na sala.</li>
           <li><strong>Modo Solo &amp; Temático:</strong> No <strong>Solo</strong> todas as 16 categorias são obrigatórias (100% dos pontos). No <strong>Temático</strong> você escolhe 1 categoria fixa sem penalidade.</li>
-          <li><strong>Salvo Automaticamente:</strong> Suas preferências de ban ficam guardadas no navegador e podem ser limpas com um clique.</li>
         </ul>
       </div>
 
@@ -675,6 +711,68 @@
           Confirmar Saída
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== USER FEEDBACK MODAL ==================== -->
+  <div id="modal-feedback" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
+    <div class="glass-card modal-card feedback-modal-card">
+      <div class="feedback-modal-head">
+        <div>
+          <h2 id="feedback-modal-title" class="feedback-modal-title">Enviar Feedback</h2>
+          <p id="feedback-sender-meta" class="feedback-sender-meta">Sua opinião ajuda a melhorar o Duelo de Risco.</p>
+        </div>
+        <button id="btn-feedback-close" class="icon-btn tutorial-close-btn" type="button" aria-label="Fechar feedback">✕</button>
+      </div>
+
+      <form id="form-feedback" class="feedback-form" novalidate>
+        <div class="feedback-field">
+          <div class="feedback-field-head">
+            <span class="feedback-label">Avaliação geral</span>
+            <span id="feedback-rating-label" class="feedback-rating-label">Selecione de 1 a 5 estrelas</span>
+          </div>
+          <div id="feedback-stars" class="feedback-stars" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">
+            <button type="button" class="star-btn" data-rating="1" aria-label="1 estrela — Ruim" aria-pressed="false">★</button>
+            <button type="button" class="star-btn" data-rating="2" aria-label="2 estrelas — Regular" aria-pressed="false">★</button>
+            <button type="button" class="star-btn" data-rating="3" aria-label="3 estrelas — Bom" aria-pressed="false">★</button>
+            <button type="button" class="star-btn" data-rating="4" aria-label="4 estrelas — Muito bom" aria-pressed="false">★</button>
+            <button type="button" class="star-btn" data-rating="5" aria-label="5 estrelas — Excelente" aria-pressed="false">★</button>
+          </div>
+        </div>
+
+        <div class="feedback-field">
+          <span class="feedback-label">Tipo de feedback</span>
+          <div id="feedback-type-group" class="feedback-type-group" role="radiogroup" aria-label="Tipo de feedback">
+            <button type="button" class="feedback-type-btn active" data-fb-type="suggestion" aria-pressed="true">Sugestão</button>
+            <button type="button" class="feedback-type-btn" data-fb-type="bug" aria-pressed="false">Bug / Erro</button>
+            <button type="button" class="feedback-type-btn" data-fb-type="question_issue" aria-pressed="false">Erro em Pergunta</button>
+            <button type="button" class="feedback-type-btn" data-fb-type="praise" aria-pressed="false">Elogio</button>
+          </div>
+        </div>
+
+        <div class="feedback-field">
+          <div class="feedback-field-head">
+            <label for="feedback-message" class="feedback-label">Mensagem</label>
+            <span id="feedback-char-count" class="feedback-char-count">0 / 1000</span>
+          </div>
+          <textarea
+            id="feedback-message"
+            class="feedback-textarea"
+            rows="4"
+            minlength="10"
+            maxlength="1000"
+            required
+            placeholder="Conte o que achou do jogo, relate um bug, sugira melhorias ou sinalize uma pergunta..."
+          ></textarea>
+        </div>
+
+        <p id="feedback-form-error" class="feedback-form-error hidden" role="alert"></p>
+
+        <div class="feedback-actions">
+          <button id="btn-feedback-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+          <button id="btn-feedback-submit" class="btn btn-gold" type="submit">Enviar Feedback</button>
+        </div>
+      </form>
     </div>
   </div>
 

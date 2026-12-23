@@ -104,6 +104,9 @@
         <button type="button" class="nav-tab" data-tab="matches" role="tab" aria-selected="false">
           📜 Partidas
         </button>
+        <button type="button" class="nav-tab" data-tab="feedback" role="tab" aria-selected="false">
+          💬 Feedbacks <span id="nav-feedback-badge" class="nav-count hidden">0</span>
+        </button>
       </nav>
 
       <!-- ==================== TAB 1: OVERVIEW ==================== -->
@@ -328,6 +331,66 @@
                 <tr><td colspan="5" class="empty-cell">Carregando...</td></tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 6: FEEDBACKS ==================== -->
+      <div id="tab-feedback" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h1>Feedbacks dos Usuários</h1>
+            <p class="subtitle">Avaliações, sugestões, bugs e relatos de perguntas enviados pelos jogadores.</p>
+          </div>
+          <button id="btn-f-refresh" class="btn btn-outline btn-sm" type="button">↻ Atualizar</button>
+        </div>
+
+        <div class="kpi-grid feedback-kpi-grid">
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Total Recebido</span>
+            <span id="fb-kpi-total" class="kpi-value">0</span>
+          </div>
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Novos Pendentes</span>
+            <span id="fb-kpi-new" class="kpi-value gold">0</span>
+          </div>
+          <div class="glass-card kpi-card">
+            <span class="kpi-label">Nota Média</span>
+            <span id="fb-kpi-avg" class="kpi-value cyan">—</span>
+          </div>
+        </div>
+
+        <div class="glass-card toolbar-card">
+          <input id="f-search" class="input" type="search" placeholder="Buscar por mensagem, jogador ou e-mail..." />
+          <select id="f-filter-status" class="input select-sm">
+            <option value="">Todos os status</option>
+            <option value="new">Novo</option>
+            <option value="in_review">Em análise</option>
+            <option value="resolved">Resolvido</option>
+            <option value="archived">Arquivado</option>
+          </select>
+          <select id="f-filter-category" class="input select-sm">
+            <option value="">Todos os tipos</option>
+            <option value="suggestion">Sugestão</option>
+            <option value="bug">Bug / Erro</option>
+            <option value="question_issue">Erro em Pergunta</option>
+            <option value="praise">Elogio</option>
+          </select>
+          <button id="btn-f-search" class="btn btn-cyan btn-sm" type="button">Filtrar</button>
+        </div>
+
+        <div class="glass-card section-card">
+          <div class="table-meta">
+            <span id="f-count-label">0 feedbacks</span>
+            <div class="pagination">
+              <button id="f-prev" class="btn btn-ghost btn-xs" type="button">← Anterior</button>
+              <span id="f-page-label">Página 1 / 1</span>
+              <button id="f-next" class="btn btn-ghost btn-xs" type="button">Próxima →</button>
+            </div>
+          </div>
+
+          <div id="feedback-list" class="feedback-admin-list">
+            <p class="empty-cell">Carregando feedbacks...</p>
           </div>
         </div>
       </div>

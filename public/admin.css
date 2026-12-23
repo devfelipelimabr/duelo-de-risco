@@ -834,3 +834,116 @@ textarea.input {
   object-fit: cover;
   display: block;
 }
+
+/* ==================== ADMIN FEEDBACKS TAB ==================== */
+
+.nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: rgba(245, 185, 66, 0.22);
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.feedback-kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feedback-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.feedback-admin-item {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feedback-admin-item.status-new {
+  border-color: rgba(245, 185, 66, 0.35);
+}
+
+.feedback-admin-item.status-resolved {
+  border-color: rgba(46, 229, 157, 0.28);
+}
+
+.feedback-admin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.feedback-admin-author {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.feedback-author-email,
+.feedback-meta-sep {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.feedback-stars-inline {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+  color: var(--gold-bright);
+}
+
+.feedback-admin-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.select-xs {
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 0.8rem;
+  width: auto;
+}
+
+.feedback-admin-message {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.feedback-admin-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .feedback-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

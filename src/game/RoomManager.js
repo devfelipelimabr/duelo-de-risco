@@ -127,6 +127,7 @@ export function createRoomManager(repository, options = {}) {
     totalRounds = null,
     hostId = null,
     isPrivate = false,
+    isMatchmaking = false,
     timers = {},
   }) {
     const code = generateRoomCode(codeToRoomId);
@@ -137,6 +138,7 @@ export function createRoomManager(repository, options = {}) {
       totalRounds,
       hostId,
       isPrivate,
+      isMatchmaking,
       repository,
       timers: { ...defaultTimers, ...timers },
       onStateChange: broadcastRoomState,
@@ -149,10 +151,20 @@ export function createRoomManager(repository, options = {}) {
 
   function createRoom(
     player,
-    { mode = 'duel_1v1', theme = null, totalRounds = null, excludedCategories = [], timers = {} } = {}
+    {
+      mode = 'duel_1v1',
+      theme = null,
+      totalRounds = null,
+      excludedCategories = [],
+      selectedCategories = null,
+      timers = {},
+    } = {}
   ) {
     if (!MODES[mode]) {
       return { ok: false, error: `Modo inválido: ${mode}` };
+    }
+    if (mode === 'duel_1v1' && Array.isArray(selectedCategories) && selectedCategories.length === 0) {
+      return { ok: false, error: 'Selecione pelo menos 1 categoria para o Duelo 1v1.' };
     }
     removeFromAllQueues(player.id);
     cleanupPlayerPreviousRoom(player.id);
@@ -162,10 +174,11 @@ export function createRoomManager(repository, options = {}) {
       theme,
       totalRounds,
       hostId: player.id,
+      isMatchmaking: false,
       timers,
     });
 
-    const addRes = room.addPlayer(player, { excludedCategories });
+    const addRes = room.addPlayer(player, { excludedCategories, selectedCategories });
     if (!addRes.ok) {
       room.destroy();
       rooms.delete(room.id);
@@ -183,7 +196,7 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function joinRoomByCode(player, code, { excludedCategories = [] } = {}) {
+  function joinRoomByCode(player, code, { excludedCategories = [], selectedCategories = null } = {}) {
     if (!code || typeof code !== 'string') {
       return { ok: false, error: 'Código de sala inválido.' };
     }
@@ -203,7 +216,7 @@ export function createRoomManager(repository, options = {}) {
       cleanupPlayerPreviousRoom(player.id);
     }
 
-    const addRes = room.addPlayer(player, { excludedCategories });
+    const addRes = room.addPlayer(player, { excludedCategories, selectedCategories });
     if (!addRes.ok) {
       return addRes;
     }
@@ -218,10 +231,16 @@ export function createRoomManager(repository, options = {}) {
     };
   }
 
-  function joinQueue(player, { mode = 'duel_1v1', theme = null, excludedCategories = [] } = {}) {
+  function joinQueue(
+    player,
+    { mode = 'duel_1v1', theme = null, excludedCategories = [], selectedCategories = null } = {}
+  ) {
     const modeConfig = MODES[mode];
     if (!modeConfig) {
       return { ok: false, error: `Modo inválido: ${mode}` };
+    }
+    if (mode === 'duel_1v1' && Array.isArray(selectedCategories) && selectedCategories.length === 0) {
+      return { ok: false, error: 'Selecione pelo menos 1 categoria para o Duelo 1v1.' };
     }
 
     removeFromAllQueues(player.id);
@@ -237,6 +256,7 @@ export function createRoomManager(repository, options = {}) {
       mode,
       theme: theme || null,
       excludedCategories: Array.isArray(excludedCategories) ? excludedCategories : [],
+      selectedCategories: Array.isArray(selectedCategories) ? selectedCategories : null,
       joinedAt: Date.now(),
     });
 
@@ -250,10 +270,14 @@ export function createRoomManager(repository, options = {}) {
         mode,
         theme: theme || null,
         hostId: matchedEntries[0].player.id,
+        isMatchmaking: true,
       });
 
       for (const entry of matchedEntries) {
-        room.addPlayer(entry.player, { excludedCategories: entry.excludedCategories });
+        room.addPlayer(entry.player, {
+          excludedCategories: entry.excludedCategories,
+          selectedCategories: entry.selectedCategories,
+        });
         playerRoomMap.set(entry.player.id, room.id);
       }
 
@@ -264,7 +288,9 @@ export function createRoomManager(repository, options = {}) {
           code: room.code,
           mode: room.mode,
           theme: room.theme,
+          allowedCategories: [...room.allowedCategories],
           excludedCategories: [...room.excludedCategories],
+          categoryMatchStrategy: room.categoryMatchStrategy,
         });
       }
 
@@ -387,6 +413,11 @@ export function createRoomManager(repository, options = {}) {
         return room.submitDecisiveChoice(playerId, action.choice ?? action.decision);
       case 'stop_solo':
         return room.stopSolo(playerId);
+      case 'update_room_categories':
+        return room.updateAllowedCategories(
+          playerId,
+          action.selectedCategories ?? action.categories
+        );
       case 'leave_room': {
         const res = room.removePlayer(playerId);
         if (playerRoomMap.get(playerId) === roomId) {
@@ -416,6 +447,8 @@ export function createRoomManager(repository, options = {}) {
         mode: room.mode,
         modeName: room.modeConfig.name,
         theme: room.theme,
+        allowedCategories: [...room.allowedCategories],
+        excludedCategories: [...room.excludedCategories],
         playerCount: room.players.size,
         minPlayers: room.modeConfig.minPlayers,
         maxPlayers: room.modeConfig.maxPlayers,

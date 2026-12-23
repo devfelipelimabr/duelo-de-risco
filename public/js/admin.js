@@ -7,6 +7,20 @@ const MODE_LABELS = {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
+const FEEDBACK_CATEGORY_LABELS = {
+  suggestion: 'Sugestão',
+  bug: 'Bug / Erro',
+  question_issue: 'Erro em Pergunta',
+  praise: 'Elogio',
+};
+
+const FEEDBACK_STATUS_LABELS = {
+  new: 'Novo',
+  in_review: 'Em análise',
+  resolved: 'Resolvido',
+  archived: 'Arquivado',
+};
+
 const state = {
   admin: null,
   activeTab: 'overview',
@@ -19,6 +33,8 @@ const state = {
   playersCache: new Map(),
   matchesPage: 1,
   matchesTotalPages: 1,
+  feedbackPage: 1,
+  feedbackTotalPages: 1,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -147,6 +163,7 @@ function switchTab(tabName) {
   if (tabName === 'players') loadPlayers();
   if (tabName === 'rooms') loadRooms();
   if (tabName === 'matches') loadMatches();
+  if (tabName === 'feedback') loadFeedbacks();
 }
 
 // ---- Categories ----
@@ -181,6 +198,7 @@ async function loadOverview() {
     $('kpi-matches-sub').textContent = `${data.pvpMatches || 0} PvP • ${data.soloMatches || 0} Solo`;
     $('kpi-online').textContent = Number(data.onlinePlayers || 0).toLocaleString('pt-BR');
     $('kpi-live-sub').textContent = `${data.activeRoomsCount || 0} salas • ${data.queuedPlayersCount || 0} na fila`;
+    updateFeedbackNavBadge(data.feedbackStats?.newCount || 0);
 
     const maxCat = Math.max(1, ...(data.questionsByCategory || []).map((c) => c.count));
     $('chart-categories').innerHTML = (data.questionsByCategory || [])
@@ -690,6 +708,167 @@ function bindEvents() {
       loadMatches();
     }
   });
+
+  // Feedbacks
+  $('btn-f-refresh').addEventListener('click', () => {
+    loadFeedbacks();
+  });
+  $('btn-f-search').addEventListener('click', () => {
+    state.feedbackPage = 1;
+    loadFeedbacks();
+  });
+  $('f-search').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      state.feedbackPage = 1;
+      loadFeedbacks();
+    }
+  });
+  $('f-filter-status').addEventListener('change', () => {
+    state.feedbackPage = 1;
+    loadFeedbacks();
+  });
+  $('f-filter-category').addEventListener('change', () => {
+    state.feedbackPage = 1;
+    loadFeedbacks();
+  });
+  $('f-prev').addEventListener('click', () => {
+    if (state.feedbackPage > 1) {
+      state.feedbackPage -= 1;
+      loadFeedbacks();
+    }
+  });
+  $('f-next').addEventListener('click', () => {
+    if (state.feedbackPage < state.feedbackTotalPages) {
+      state.feedbackPage += 1;
+      loadFeedbacks();
+    }
+  });
+  $('feedback-list').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-fb-status]');
+    if (!sel) return;
+    updateFeedbackStatus(Number(sel.dataset.fbStatus), sel.value);
+  });
+  $('feedback-list').addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-fb-del]');
+    if (!delBtn) return;
+    deleteFeedbackItem(Number(delBtn.dataset.fbDel));
+  });
+}
+
+function updateFeedbackNavBadge(newCount) {
+  const badge = $('nav-feedback-badge');
+  if (!badge) return;
+  const count = Number(newCount || 0);
+  badge.textContent = String(count);
+  badge.classList.toggle('hidden', count <= 0);
+}
+
+async function loadFeedbacks() {
+  const listEl = $('feedback-list');
+  try {
+    const params = new URLSearchParams({
+      page: String(state.feedbackPage),
+      limit: '20',
+    });
+    const q = $('f-search').value.trim();
+    const status = $('f-filter-status').value;
+    const category = $('f-filter-category').value;
+    if (q) params.set('q', q);
+    if (status) params.set('status', status);
+    if (category) params.set('category', category);
+
+    const data = await api(`/api/admin/feedback?${params.toString()}`);
+    state.feedbackTotalPages = data.totalPages || 1;
+
+    const stats = data.stats || {};
+    $('fb-kpi-total').textContent = Number(stats.total || 0).toLocaleString('pt-BR');
+    $('fb-kpi-new').textContent = Number(stats.newCount || 0).toLocaleString('pt-BR');
+    $('fb-kpi-avg').textContent =
+      stats.avgRating != null ? `${Number(stats.avgRating).toFixed(1)} ★` : '—';
+    updateFeedbackNavBadge(stats.newCount || 0);
+
+    $('f-count-label').textContent = `${data.total || 0} feedback(s)`;
+    $('f-page-label').textContent = `Página ${data.page || 1} / ${state.feedbackTotalPages}`;
+    $('f-prev').disabled = (data.page || 1) <= 1;
+    $('f-next').disabled = (data.page || 1) >= state.feedbackTotalPages;
+
+    const items = data.items || [];
+    if (!items.length) {
+      listEl.innerHTML =
+        '<p class="empty-cell">Nenhum feedback encontrado com os filtros atuais.</p>';
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map((item) => {
+        const catLabel = FEEDBACK_CATEGORY_LABELS[item.category] || item.category;
+        const modeLabel = item.contextMode ? MODE_LABELS[item.contextMode] || item.contextMode : null;
+        const screenLabel = item.contextScreen === 'post_match' ? 'Fim de partida' : 'Barra superior';
+        const metaParts = [
+          escapeHtml(catLabel),
+          modeLabel ? escapeHtml(modeLabel) : null,
+          escapeHtml(screenLabel),
+          escapeHtml(formatDate(item.createdAt)),
+        ].filter(Boolean);
+
+        return `
+          <article class="feedback-admin-item status-${escapeHtml(item.status)}">
+            <div class="feedback-admin-top">
+              <div class="feedback-admin-author">
+                <strong>${escapeHtml(item.playerName || 'Visitante')}</strong>
+                ${item.playerEmail ? `<span class="feedback-meta-sep" aria-hidden="true">·</span><span class="feedback-author-email">${escapeHtml(item.playerEmail)}</span>` : ''}
+                <span class="feedback-meta-sep" aria-hidden="true">·</span>
+                <span class="feedback-stars-inline" title="${item.rating} de 5">${renderStars(item.rating)} (${item.rating}/5)</span>
+              </div>
+              <div class="feedback-admin-controls">
+                <select class="input select-xs" data-fb-status="${item.id}" aria-label="Status do feedback #${item.id}">
+                  ${Object.entries(FEEDBACK_STATUS_LABELS)
+                    .map(
+                      ([val, label]) =>
+                        `<option value="${val}" ${item.status === val ? 'selected' : ''}>${escapeHtml(label)}</option>`
+                    )
+                    .join('')}
+                </select>
+                <button type="button" class="btn btn-danger btn-xs" data-fb-del="${item.id}">Excluir</button>
+              </div>
+            </div>
+            <p class="feedback-admin-message">${escapeHtml(item.message)}</p>
+            <div class="feedback-admin-meta">${metaParts.join(' <span aria-hidden="true">·</span> ')}</div>
+          </article>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    toast(err.message, 'error');
+    if (listEl) {
+      listEl.innerHTML = '<p class="empty-cell">Erro ao carregar feedbacks.</p>';
+    }
+  }
+}
+
+async function updateFeedbackStatus(id, status) {
+  try {
+    await api(`/api/admin/feedback/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    toast(`Status atualizado para "${FEEDBACK_STATUS_LABELS[status] || status}".`, 'success');
+    await loadFeedbacks();
+  } catch (err) {
+    toast(err.message, 'error');
+    await loadFeedbacks();
+  }
+}
+
+async function deleteFeedbackItem(id) {
+  if (!window.confirm('Excluir este feedback permanentemente?')) return;
+  try {
+    await api(`/api/admin/feedback/${id}`, { method: 'DELETE' });
+    toast('Feedback excluído.', 'success');
+    await loadFeedbacks();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 bindEvents();

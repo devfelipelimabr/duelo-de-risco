@@ -83,6 +83,16 @@ const DEFAULT_SOLO_LADDER = [
 
 const MAX_BANNED_CATEGORIES = 2;
 const BANNED_CATEGORIES_STORAGE_KEY = 'ddr_banned_categories';
+const DUEL_CATEGORIES_STORAGE_KEY = 'ddr_duel_selected_categories';
+
+const GENERAL_CATEGORIES_SET = new Set([
+  'Conhecimentos Gerais',
+  'História',
+  'Ciência',
+  'Cultura Pop',
+  'Games',
+  'Geografia',
+]);
 
 function loadBannedCategories() {
   try {
@@ -106,6 +116,31 @@ function saveBannedCategories(list) {
   }
 }
 
+function loadDuelSelectedCategories() {
+  try {
+    const raw = window.localStorage.getItem(DUEL_CATEGORIES_STORAGE_KEY);
+    if (!raw) return null; // null => all categories selected
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const clean = [...new Set(parsed.map((c) => String(c || '').trim()).filter(Boolean))];
+    return clean.length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDuelSelectedCategories(list) {
+  try {
+    if (!Array.isArray(list)) {
+      window.localStorage.removeItem(DUEL_CATEGORIES_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(DUEL_CATEGORIES_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const state = {
   ws: null,
   wsConnected: false,
@@ -115,6 +150,7 @@ const state = {
   selectedMode: 'duel_1v1',
   selectedTheme: '',
   bannedCategories: loadBannedCategories(),
+  duelSelectedCategories: loadDuelSelectedCategories(),
   leaderboardTab: 'pvp',
   inQueue: false,
   categories: [],
@@ -185,6 +221,11 @@ const els = {
   themePicker: $('theme-picker'),
   themePickerLabel: $('theme-picker-label'),
   selectTheme: $('select-theme'),
+  duelCategoriesPicker: $('duel-categories-picker'),
+  duelCategoriesCount: $('duel-categories-count'),
+  duelCategoryPresets: $('duel-category-presets'),
+  duelCategoriesChips: $('duel-categories-chips'),
+  btnDuelFilterHelp: $('btn-duel-filter-help'),
   banCategoriesPicker: $('ban-categories-picker'),
   banCategoriesCount: $('ban-categories-count'),
   banCategoriesChips: $('ban-categories-chips'),
@@ -213,6 +254,12 @@ const els = {
   roomThemeSubtitle: $('room-theme-subtitle'),
   roomCodeValue: $('room-code-value'),
   btnCopyCode: $('btn-copy-code'),
+  roomCategoriesSection: $('room-categories-section'),
+  roomCategoriesCount: $('room-categories-count'),
+  roomCategoriesRoleHint: $('room-categories-role-hint'),
+  roomCategoryPresets: $('room-category-presets'),
+  roomCategoriesChips: $('room-categories-chips'),
+  roomCategoriesReadonly: $('room-categories-readonly'),
   roomPlayerCount: $('room-player-count'),
   roomPlayerMax: $('room-player-max'),
   roomMinHint: $('room-min-hint'),
@@ -446,18 +493,113 @@ function renderCategoryOptions() {
   }
 }
 
-function renderBanChips() {
-  if (!els.banCategoriesPicker || !els.banCategoriesChips) return;
-
-  const isThemed = state.selectedMode === 'themed';
-  const isSolo = state.selectedMode === 'solo';
-  const shouldHide = isThemed || isSolo;
-  els.banCategoriesPicker.classList.toggle('hidden', shouldHide);
-
-  const categoryNames = state.categories
+function getAllCategoryNames() {
+  return state.categories
     .map((c) => (typeof c === 'string' ? c : c?.category))
     .filter(Boolean);
+}
 
+function computeCategoryPreset(preset, allNames, currentList) {
+  if (!allNames.length) return [];
+  if (preset === 'all') return [...allNames];
+  if (preset === 'gerais') {
+    const list = allNames.filter((c) => GENERAL_CATEGORIES_SET.has(c));
+    return list.length > 0 ? list : [...allNames];
+  }
+  if (preset === 'concurso') {
+    const list = allNames.filter((c) => !GENERAL_CATEGORIES_SET.has(c));
+    return list.length > 0 ? list : [...allNames];
+  }
+  if (preset === 'invert') {
+    const currentSet = new Set(currentList || []);
+    const inverted = allNames.filter((c) => !currentSet.has(c));
+    return inverted.length > 0 ? inverted : null;
+  }
+  return [...allNames];
+}
+
+function getMatchingPresetId(allNames, activeList) {
+  if (!allNames.length) return 'all';
+  const activeSet = new Set(activeList);
+  if (activeSet.size === allNames.length) return 'all';
+  const concurso = allNames.filter((c) => !GENERAL_CATEGORIES_SET.has(c));
+  if (concurso.length > 0 && activeSet.size === concurso.length && concurso.every((c) => activeSet.has(c))) {
+    return 'concurso';
+  }
+  const gerais = allNames.filter((c) => GENERAL_CATEGORIES_SET.has(c));
+  if (gerais.length > 0 && activeSet.size === gerais.length && gerais.every((c) => activeSet.has(c))) {
+    return 'gerais';
+  }
+  return null;
+}
+
+function getActiveDuelCategories() {
+  const allNames = getAllCategoryNames();
+  if (!allNames.length) {
+    return Array.isArray(state.duelSelectedCategories) ? [...state.duelSelectedCategories] : [];
+  }
+  if (!Array.isArray(state.duelSelectedCategories)) {
+    return [...allNames];
+  }
+  const validSet = new Set(allNames);
+  const filtered = state.duelSelectedCategories.filter((c) => validSet.has(c));
+  return filtered.length > 0 ? allNames.filter((c) => filtered.includes(c)) : [...allNames];
+}
+
+function renderDuelCategoryFilter() {
+  if (!els.duelCategoriesPicker || !els.duelCategoriesChips) return;
+
+  const isDuel = state.selectedMode === 'duel_1v1';
+  els.duelCategoriesPicker.classList.toggle('hidden', !isDuel);
+
+  const allNames = getAllCategoryNames();
+  if (!allNames.length) {
+    els.duelCategoriesChips.innerHTML = '';
+    return;
+  }
+
+  const activeList = getActiveDuelCategories();
+  const activeSet = new Set(activeList);
+  const activePreset = getMatchingPresetId(allNames, activeList);
+
+  if (els.duelCategoriesCount) {
+    els.duelCategoriesCount.textContent = `${activeList.length}/${allNames.length} ativas`;
+  }
+
+  if (els.duelCategoryPresets) {
+    els.duelCategoryPresets.querySelectorAll('[data-preset]').forEach((btn) => {
+      const isMatch = btn.dataset.preset === activePreset;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+  }
+
+  els.duelCategoriesChips.innerHTML = allNames
+    .map((cat) => {
+      const selected = activeSet.has(cat);
+      return `
+        <button
+          type="button"
+          class="cat-toggle-btn ${selected ? 'selected' : ''}"
+          data-duel-category="${escapeHtml(cat)}"
+          aria-pressed="${String(selected)}"
+        >
+          <span class="cat-toggle-icon" aria-hidden="true">${selected ? '✓' : '○'}</span>
+          <span>${escapeHtml(cat)}</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderBanChips() {
+  renderDuelCategoryFilter();
+  if (!els.banCategoriesPicker || !els.banCategoriesChips) return;
+
+  const isElimination = state.selectedMode === 'elimination';
+  els.banCategoriesPicker.classList.toggle('hidden', !isElimination);
+
+  const categoryNames = getAllCategoryNames();
   const validSet = new Set(categoryNames);
   if (validSet.size > 0) {
     const filtered = state.bannedCategories.filter((c) => validSet.has(c)).slice(0, MAX_BANNED_CATEGORIES);
@@ -509,8 +651,14 @@ function renderBanChips() {
 }
 
 function getActiveExcludedCategories() {
-  if (state.selectedMode === 'themed' || state.selectedMode === 'solo') return [];
+  if (state.selectedMode !== 'elimination') return [];
   return [...state.bannedCategories];
+}
+
+function getActiveSelectedCategoriesPayload() {
+  if (state.selectedMode !== 'duel_1v1') return undefined;
+  const active = getActiveDuelCategories();
+  return active.length > 0 ? active : undefined;
 }
 
 function updateLobbyModeUI() {
@@ -687,7 +835,18 @@ async function refreshPublicRooms() {
     els.publicRoomsList.innerHTML = rooms
       .map((r) => {
         const modeName = MODE_LABELS[r.mode] || r.mode;
-        const themePart = r.theme ? ` • ${escapeHtml(r.theme)}` : '';
+        const allCount = getAllCategoryNames().length || 16;
+        let filterPart = '';
+        if (r.theme) {
+          filterPart = ` · ${escapeHtml(r.theme)}`;
+        } else if (
+          r.mode === 'duel_1v1' &&
+          Array.isArray(r.allowedCategories) &&
+          r.allowedCategories.length > 0 &&
+          r.allowedCategories.length < allCount
+        ) {
+          filterPart = ` · ${r.allowedCategories.length}/${allCount} categorias`;
+        }
         const count = r.playerCount ?? (r.players ? r.players.length : 1);
         const max = r.maxPlayers ?? 2;
         return `
@@ -695,7 +854,7 @@ async function refreshPublicRooms() {
             <div class="room-row-info">
               <div class="room-row-title">
                 <span class="room-row-code">${escapeHtml(r.code)}</span>
-                <span>${escapeHtml(modeName)}${themePart}</span>
+                <span>${escapeHtml(modeName)}${filterPart}</span>
               </div>
               <span class="room-row-meta">${count}/${max} jogadores</span>
             </div>
@@ -852,7 +1011,21 @@ function handleServerMessage(msg) {
       state.inQueue = false;
       els.queueBanner.classList.add('hidden');
       sound.correct();
-      showToast(`Partida encontrada! Sala ${msg.code}`, 'success');
+      const allCount = getAllCategoryNames().length || 16;
+      let extra = '';
+      if (
+        msg.mode === 'duel_1v1' &&
+        Array.isArray(msg.allowedCategories) &&
+        msg.allowedCategories.length > 0 &&
+        msg.allowedCategories.length < allCount
+      ) {
+        const strategyLabel =
+          msg.categoryMatchStrategy === 'union'
+            ? 'união dos filtros'
+            : 'em comum';
+        extra = ` · ${msg.allowedCategories.length} categorias (${strategyLabel})`;
+      }
+      showToast(`Partida encontrada! Sala ${msg.code}${extra}`, 'success');
       break;
     }
 
@@ -993,6 +1166,72 @@ function getMyRoundResult(room) {
   return results.find((r) => r.playerId === state.player.id) || null;
 }
 
+function renderRoomCategoriesPanel(room, isHost) {
+  if (!els.roomCategoriesSection) return;
+  const isDuelRoom = room.mode === 'duel_1v1' && !room.isMatchmaking;
+  els.roomCategoriesSection.classList.toggle('hidden', !isDuelRoom);
+  if (!isDuelRoom) return;
+
+  const allNames = getAllCategoryNames();
+  const allowed =
+    Array.isArray(room.allowedCategories) && room.allowedCategories.length > 0
+      ? room.allowedCategories
+      : allNames;
+  const totalCount = Math.max(allNames.length, allowed.length, 1);
+
+  if (els.roomCategoriesCount) {
+    els.roomCategoriesCount.textContent = `${allowed.length}/${totalCount} ativas`;
+  }
+  if (els.roomCategoriesRoleHint) {
+    els.roomCategoriesRoleHint.textContent = isHost
+      ? 'Você pode ajustar antes de iniciar'
+      : 'Definido pelo anfitrião';
+  }
+
+  if (isHost && allNames.length > 0) {
+    const activeSet = new Set(allowed);
+    const activePreset = getMatchingPresetId(allNames, allowed);
+    els.roomCategoryPresets?.classList.remove('hidden');
+    els.roomCategoriesChips?.classList.remove('hidden');
+    els.roomCategoriesReadonly?.classList.add('hidden');
+
+    els.roomCategoryPresets?.querySelectorAll('[data-room-preset]').forEach((btn) => {
+      const isMatch = btn.dataset.roomPreset === activePreset;
+      btn.classList.toggle('active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+
+    if (els.roomCategoriesChips) {
+      els.roomCategoriesChips.innerHTML = allNames
+        .map((cat) => {
+          const selected = activeSet.has(cat);
+          return `
+            <button
+              type="button"
+              class="cat-toggle-btn ${selected ? 'selected' : ''}"
+              data-room-category="${escapeHtml(cat)}"
+              aria-pressed="${String(selected)}"
+            >
+              <span class="cat-toggle-icon" aria-hidden="true">${selected ? '✓' : '○'}</span>
+              <span>${escapeHtml(cat)}</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+  } else {
+    els.roomCategoryPresets?.classList.add('hidden');
+    els.roomCategoriesChips?.classList.add('hidden');
+    if (els.roomCategoriesReadonly) {
+      els.roomCategoriesReadonly.classList.remove('hidden');
+      els.roomCategoriesReadonly.textContent =
+        allowed.length >= totalCount
+          ? 'Todas as categorias do banco estão ativas nesta sala.'
+          : allowed.join(' · ');
+    }
+  }
+}
+
 // ---- 2. Room Lobby ----
 function renderRoomLobby(room) {
   const players = getPlayers(room);
@@ -1003,11 +1242,26 @@ function renderRoomLobby(room) {
 
   els.roomModeTitle.textContent = modeInfo.name || MODE_LABELS[room.mode] || room.mode;
   const bannedList = Array.isArray(room.excludedCategories) ? room.excludedCategories : [];
-  els.roomThemeSubtitle.textContent = room.theme
-    ? `Categoria: ${room.theme}`
-    : bannedList.length > 0
-      ? `🚫 Banidas: ${bannedList.join(', ')} • Curva de dificuldade 1 a 5`
-      : 'Todas as categorias • Curva de dificuldade 1 a 5';
+  const allowedList = Array.isArray(room.allowedCategories) ? room.allowedCategories : [];
+  const totalCats = Math.max(getAllCategoryNames().length, allowedList.length, 16);
+
+  if (room.theme) {
+    els.roomThemeSubtitle.textContent = `Categoria: ${room.theme}`;
+  } else if (room.mode === 'duel_1v1') {
+    if (allowedList.length > 0 && allowedList.length < totalCats) {
+      const preview =
+        allowedList.length <= 3
+          ? allowedList.join(', ')
+          : `${allowedList.length} de ${totalCats} categorias ativas`;
+      els.roomThemeSubtitle.textContent = `${preview} · 100% dos pontos`;
+    } else {
+      els.roomThemeSubtitle.textContent = 'Todas as categorias · 100% dos pontos · Curva de dificuldade 1 a 5';
+    }
+  } else if (bannedList.length > 0) {
+    els.roomThemeSubtitle.textContent = `🚫 Banidas: ${bannedList.join(', ')} · Curva de dificuldade 1 a 5`;
+  } else {
+    els.roomThemeSubtitle.textContent = 'Todas as categorias · Curva de dificuldade 1 a 5';
+  }
   els.roomCodeValue.textContent = room.code || '----';
   els.roomPlayerCount.textContent = players.length;
   els.roomPlayerMax.textContent = maxPlayers;
@@ -1017,6 +1271,8 @@ function renderRoomLobby(room) {
       : isHost
         ? 'Pronto para iniciar!'
         : 'Aguardando o anfitrião iniciar a partida...';
+
+  renderRoomCategoriesPanel(room, isHost);
 
   els.roomPlayersGrid.innerHTML = players
     .map((p) => {
@@ -1821,6 +2077,109 @@ function bindEvents() {
     renderBanChips();
   });
 
+  if (els.duelCategoryPresets) {
+    els.duelCategoryPresets.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-preset]');
+      if (!btn) return;
+      const preset = btn.dataset.preset;
+      const allNames = getAllCategoryNames();
+      if (!allNames.length) return;
+      sound.click();
+
+      const next = computeCategoryPreset(preset, allNames, getActiveDuelCategories());
+      if (!next || next.length === 0) {
+        showToast('Mantenha pelo menos 1 categoria ativa no Duelo 1v1.', 'info');
+        return;
+      }
+      state.duelSelectedCategories = next.length === allNames.length ? null : next;
+      saveDuelSelectedCategories(state.duelSelectedCategories);
+      renderDuelCategoryFilter();
+    });
+  }
+
+  if (els.duelCategoriesChips) {
+    els.duelCategoriesChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-duel-category]');
+      if (!btn) return;
+      const cat = btn.dataset.duelCategory;
+      const allNames = getAllCategoryNames();
+      if (!cat || !allNames.length) return;
+      sound.click();
+
+      const current = new Set(getActiveDuelCategories());
+      if (current.has(cat)) {
+        if (current.size <= 1) {
+          showToast('Selecione pelo menos 1 categoria para o Duelo 1v1.', 'info');
+          return;
+        }
+        current.delete(cat);
+      } else {
+        current.add(cat);
+      }
+
+      const ordered = allNames.filter((c) => current.has(c));
+      state.duelSelectedCategories = ordered.length === allNames.length ? null : ordered;
+      saveDuelSelectedCategories(state.duelSelectedCategories);
+      renderDuelCategoryFilter();
+    });
+  }
+
+  if (els.roomCategoryPresets) {
+    els.roomCategoryPresets.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-room-preset]');
+      if (!btn || !state.roomState) return;
+      const allNames = getAllCategoryNames();
+      if (!allNames.length) return;
+      sound.click();
+
+      const current = Array.isArray(state.roomState.allowedCategories) && state.roomState.allowedCategories.length > 0
+        ? state.roomState.allowedCategories
+        : allNames;
+      const next = computeCategoryPreset(btn.dataset.roomPreset, allNames, current);
+      if (!next || next.length === 0) {
+        showToast('Mantenha pelo menos 1 categoria ativa na sala.', 'info');
+        return;
+      }
+      wsSend({
+        type: 'update_room_categories',
+        roomId: state.roomState.roomId,
+        selectedCategories: next,
+      });
+    });
+  }
+
+  if (els.roomCategoriesChips) {
+    els.roomCategoriesChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-room-category]');
+      if (!btn || !state.roomState) return;
+      const cat = btn.dataset.roomCategory;
+      const allNames = getAllCategoryNames();
+      if (!cat || !allNames.length) return;
+      sound.click();
+
+      const currentList =
+        Array.isArray(state.roomState.allowedCategories) && state.roomState.allowedCategories.length > 0
+          ? state.roomState.allowedCategories
+          : allNames;
+      const current = new Set(currentList);
+      if (current.has(cat)) {
+        if (current.size <= 1) {
+          showToast('Selecione pelo menos 1 categoria para o Duelo 1v1.', 'info');
+          return;
+        }
+        current.delete(cat);
+      } else {
+        current.add(cat);
+      }
+      const ordered = allNames.filter((c) => current.has(c));
+      wsSend({
+        type: 'update_room_categories',
+        roomId: state.roomState.roomId,
+        selectedCategories: ordered,
+      });
+    });
+  }
+
   if (els.banCategoriesChips) {
     els.banCategoriesChips.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-ban-category]');
@@ -1869,6 +2228,7 @@ function bindEvents() {
       mode: state.selectedMode,
       theme: state.selectedMode === 'themed' ? state.selectedTheme || null : null,
       excludedCategories: getActiveExcludedCategories(),
+      selectedCategories: getActiveSelectedCategoriesPayload(),
     });
   });
 
@@ -1886,6 +2246,7 @@ function bindEvents() {
       mode: state.selectedMode,
       theme: state.selectedMode === 'themed' ? state.selectedTheme || null : null,
       excludedCategories: getActiveExcludedCategories(),
+      selectedCategories: getActiveSelectedCategoriesPayload(),
     });
   });
 
@@ -1899,7 +2260,12 @@ function bindEvents() {
       return;
     }
     sound.click();
-    wsSend({ type: 'join_room', code, excludedCategories: getActiveExcludedCategories() });
+    wsSend({
+      type: 'join_room',
+      code,
+      excludedCategories: getActiveExcludedCategories(),
+      selectedCategories: getActiveSelectedCategoriesPayload(),
+    });
   });
 
   // Join from Public Rooms list
@@ -1912,6 +2278,7 @@ function bindEvents() {
       type: 'join_room',
       code: btn.dataset.joinCode,
       excludedCategories: getActiveExcludedCategories(),
+      selectedCategories: getActiveSelectedCategoriesPayload(),
     });
   });
 
@@ -2266,6 +2633,13 @@ if (btnBanHelp) {
   });
 }
 
+if (els.btnDuelFilterHelp) {
+  els.btnDuelFilterHelp.addEventListener('click', () => {
+    sound.click();
+    openTutorial(4);
+  });
+}
+
 if (btnTutorialClose) {
   btnTutorialClose.addEventListener('click', () => {
     sound.click();
@@ -2322,4 +2696,238 @@ if (modalTutorial) {
   if (!localStorage.getItem(TUTORIAL_SEEN_KEY)) {
     openTutorial(0);
   }
+}
+
+// ==================== USER FEEDBACK MODAL ====================
+
+const RATING_LABELS = {
+  1: '1 — Ruim',
+  2: '2 — Regular',
+  3: '3 — Bom',
+  4: '4 — Muito bom',
+  5: '5 — Excelente',
+};
+
+const modalFeedback = document.getElementById('modal-feedback');
+const btnFeedbackTopbar = document.getElementById('btn-feedback');
+const btnFeedbackPostMatch = document.getElementById('btn-post-match-feedback');
+const btnFeedbackClose = document.getElementById('btn-feedback-close');
+const btnFeedbackCancel = document.getElementById('btn-feedback-cancel');
+const btnFeedbackSubmit = document.getElementById('btn-feedback-submit');
+const formFeedback = document.getElementById('form-feedback');
+const feedbackStarsEl = document.getElementById('feedback-stars');
+const feedbackRatingLabel = document.getElementById('feedback-rating-label');
+const feedbackTypeGroup = document.getElementById('feedback-type-group');
+const feedbackMessageEl = document.getElementById('feedback-message');
+const feedbackCharCount = document.getElementById('feedback-char-count');
+const feedbackSenderMeta = document.getElementById('feedback-sender-meta');
+const feedbackFormError = document.getElementById('feedback-form-error');
+
+const feedbackState = {
+  rating: 0,
+  category: 'suggestion',
+  contextScreen: 'topbar',
+  contextMode: null,
+  submitting: false,
+};
+
+function renderFeedbackStars(previewRating = 0) {
+  if (!feedbackStarsEl) return;
+  const shown = previewRating || feedbackState.rating;
+  feedbackStarsEl.querySelectorAll('.star-btn').forEach((btn) => {
+    const val = Number(btn.dataset.rating);
+    const active = val <= shown;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(val === feedbackState.rating));
+  });
+  if (feedbackRatingLabel) {
+    feedbackRatingLabel.textContent = shown
+      ? RATING_LABELS[shown]
+      : 'Selecione de 1 a 5 estrelas';
+  }
+}
+
+function renderFeedbackType() {
+  if (!feedbackTypeGroup) return;
+  feedbackTypeGroup.querySelectorAll('[data-fb-type]').forEach((btn) => {
+    const active = btn.dataset.fbType === feedbackState.category;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function setFeedbackError(message) {
+  if (!feedbackFormError) return;
+  if (!message) {
+    feedbackFormError.textContent = '';
+    feedbackFormError.classList.add('hidden');
+  } else {
+    feedbackFormError.textContent = message;
+    feedbackFormError.classList.remove('hidden');
+  }
+}
+
+function openFeedbackModal(source = 'topbar') {
+  if (!modalFeedback) return;
+  feedbackState.rating = 0;
+  feedbackState.category = 'suggestion';
+  feedbackState.contextScreen = source === 'post_match' ? 'post_match' : 'topbar';
+  feedbackState.contextMode = state.roomState?.mode || state.selectedMode || null;
+  feedbackState.submitting = false;
+
+  if (feedbackMessageEl) feedbackMessageEl.value = '';
+  if (feedbackCharCount) feedbackCharCount.textContent = '0 / 1000';
+  setFeedbackError('');
+  renderFeedbackStars(0);
+  renderFeedbackType();
+
+  if (feedbackSenderMeta) {
+    const sender = state.player?.username ? state.player.username : 'Visitante';
+    const modeLabel = feedbackState.contextMode
+      ? MODE_LABELS[feedbackState.contextMode] || feedbackState.contextMode
+      : null;
+    feedbackSenderMeta.textContent =
+      source === 'post_match' && modeLabel
+        ? `Enviando como ${sender} · Partida: ${modeLabel}`
+        : `Enviando como ${sender} · Sua opinião ajuda a melhorar o jogo`;
+  }
+
+  if (btnFeedbackSubmit) {
+    btnFeedbackSubmit.disabled = false;
+    btnFeedbackSubmit.textContent = 'Enviar Feedback';
+  }
+
+  modalFeedback.classList.remove('hidden');
+}
+
+function closeFeedbackModal() {
+  if (!modalFeedback) return;
+  modalFeedback.classList.add('hidden');
+}
+
+if (btnFeedbackTopbar) {
+  btnFeedbackTopbar.addEventListener('click', () => {
+    sound.click();
+    openFeedbackModal('topbar');
+  });
+}
+
+if (btnFeedbackPostMatch) {
+  btnFeedbackPostMatch.addEventListener('click', () => {
+    sound.click();
+    openFeedbackModal('post_match');
+  });
+}
+
+if (btnFeedbackClose) {
+  btnFeedbackClose.addEventListener('click', () => {
+    sound.click();
+    closeFeedbackModal();
+  });
+}
+
+if (btnFeedbackCancel) {
+  btnFeedbackCancel.addEventListener('click', () => {
+    sound.click();
+    closeFeedbackModal();
+  });
+}
+
+if (modalFeedback) {
+  modalFeedback.addEventListener('click', (e) => {
+    if (e.target === modalFeedback) closeFeedbackModal();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modalFeedback.classList.contains('hidden')) {
+      closeFeedbackModal();
+    }
+  });
+}
+
+if (feedbackStarsEl) {
+  feedbackStarsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.star-btn');
+    if (!btn) return;
+    sound.click();
+    feedbackState.rating = Number(btn.dataset.rating) || 0;
+    setFeedbackError('');
+    renderFeedbackStars(0);
+  });
+  feedbackStarsEl.addEventListener('mouseover', (e) => {
+    const btn = e.target.closest('.star-btn');
+    if (!btn) return;
+    renderFeedbackStars(Number(btn.dataset.rating) || 0);
+  });
+  feedbackStarsEl.addEventListener('mouseleave', () => {
+    renderFeedbackStars(0);
+  });
+}
+
+if (feedbackTypeGroup) {
+  feedbackTypeGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fb-type]');
+    if (!btn) return;
+    sound.click();
+    feedbackState.category = btn.dataset.fbType || 'suggestion';
+    setFeedbackError('');
+    renderFeedbackType();
+  });
+}
+
+if (feedbackMessageEl) {
+  feedbackMessageEl.addEventListener('input', () => {
+    const len = feedbackMessageEl.value.length;
+    if (feedbackCharCount) feedbackCharCount.textContent = `${len} / 1000`;
+    if (len >= 10) setFeedbackError('');
+  });
+}
+
+if (formFeedback) {
+  formFeedback.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (feedbackState.submitting) return;
+
+    const message = (feedbackMessageEl?.value || '').trim();
+    if (feedbackState.rating < 1 || feedbackState.rating > 5) {
+      setFeedbackError('Selecione uma nota de 1 a 5 estrelas.');
+      return;
+    }
+    if (message.length < 10) {
+      setFeedbackError('Escreva pelo menos 10 caracteres na sua mensagem.');
+      feedbackMessageEl?.focus();
+      return;
+    }
+
+    feedbackState.submitting = true;
+    setFeedbackError('');
+    if (btnFeedbackSubmit) {
+      btnFeedbackSubmit.disabled = true;
+      btnFeedbackSubmit.textContent = 'Enviando...';
+    }
+
+    try {
+      await fetchJson('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rating: feedbackState.rating,
+          category: feedbackState.category,
+          message,
+          contextMode: feedbackState.contextMode,
+          contextScreen: feedbackState.contextScreen,
+        }),
+      });
+      sound.correct();
+      closeFeedbackModal();
+      showToast('Feedback enviado com sucesso! Obrigado por contribuir.', 'success');
+    } catch (err) {
+      setFeedbackError(err.message || 'Não foi possível enviar seu feedback.');
+    } finally {
+      feedbackState.submitting = false;
+      if (btnFeedbackSubmit) {
+        btnFeedbackSubmit.disabled = false;
+        btnFeedbackSubmit.textContent = 'Enviar Feedback';
+      }
+    }
+  });
 }

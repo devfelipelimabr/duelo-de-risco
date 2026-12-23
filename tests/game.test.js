@@ -1666,7 +1666,7 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
     assert.ok(soloR2.state.me.score >= 1000, `Expected full Solo score >= 1000, got ${soloR2.state.me.score}`);
     c1.send({ type: 'leave_room', roomId: soloR1.state.roomId });
 
-    // B) PvP Matchmaking 1v1: combines both players' bans (2 + 2 = 4 banned, 12 active) & applies proportional 14/16 factor
+    // B) PvP Matchmaking 1v1: combines both players' legacy bans via intersection (12 active, 4 excluded) with 100% normal score (no penalty)
     cursor = c1.messages.length;
     c1.send({
       type: 'queue_join',
@@ -1686,14 +1686,16 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       'pvp combined bans prep'
     );
     assert.equal(matchMsg.state.excludedCategories.length, 4);
-    assert.ok(Math.abs(matchMsg.state.me.banScoreFactor - 14 / 16) < 0.001);
+    assert.equal(matchMsg.state.allowedCategories.length, 12);
+    assert.equal(matchMsg.state.categoryMatchStrategy, 'intersection');
+    assert.equal(matchMsg.state.me.banScoreFactor, 1);
     const pvpRoom = appServer.roomManager.getRoom(matchMsg.state.roomId);
     assert.ok(
       pvpRoom.questions.every((q) => !['Games', 'História', 'Ciência', 'Geografia'].includes(q.category)),
-      'PvP 1v1 must only serve questions from non-banned categories'
+      'PvP 1v1 must only serve questions from allowed categories'
     );
 
-    // C) Conflict resolution: 8 players ban all 16 categories -> at most 14 excluded (min 2 active)
+    // C) Conflict resolution in Elimination: 8 players ban all 16 categories -> at most 14 excluded (min 2 active) and proportional 14/16 penalty retained
     const pA = appServer.repository.getOrCreatePlayer('ElimBanA');
     const pB = appServer.repository.getOrCreatePlayer('ElimBanB');
     const pC = appServer.repository.getOrCreatePlayer('ElimBanC');
@@ -1728,6 +1730,7 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
       excludedCategories: ['Combate ao Crime Organizado (Lei 15.358)', 'NR-23 (Proteção Contra Incêndios)'],
     });
     assert.equal(created.room.excludedCategories.length, 14);
+    assert.ok(Math.abs(created.room._getPlayerBanScoreFactor(pA.id) - 14 / 16) < 0.001);
 
     // D) Themed mode with legal and new categories: ignores bans, full 100% score
     for (const [idx, themedCat] of [
@@ -1761,3 +1764,354 @@ test('Category Banning: excludes up to 2 banned categories in Solo and combines 
     await appServer.stop();
   }
 });
+
+// ============================================================================
+// 13. Duelo 1v1 Full Category Filter (Host Private, Live Update, Queue Combo)
+// ============================================================================
+test('Duelo 1v1 Full Category Filter: host filter & live updates in private rooms, intersection/union in matchmaking, 100% score', async () => {
+  const appServer = createAppServer({
+    dbPath: ':memory:',
+    port: 0,
+    allowTestAuth: true,
+    timers: { ...FAST_TIMERS, roundTimeMs: 4000, roundResultMs: 60 },
+  });
+  const { wsUrl } = await appServer.start();
+  const c1 = new WsTestClient(wsUrl);
+  const c2 = new WsTestClient(wsUrl);
+
+  try {
+    await c1.connect();
+    await c2.connect();
+
+    c1.send({ type: 'auth', username: 'FilterHost' });
+    await c1.waitFor((m) => m.type === 'auth_ok');
+    c2.send({ type: 'auth', username: 'FilterGuest' });
+    await c2.waitFor((m) => m.type === 'auth_ok');
+
+    // A) Private room rejects empty category selection
+    let cursor = c1.messages.length;
+    c1.send({ type: 'create_room', mode: 'duel_1v1', selectedCategories: [] });
+    const emptyErr = await c1.waitForNext((m) => m.type === 'error', cursor, 3000, 'empty categories error');
+    assert.match(emptyErr.message, /pelo menos 1 categoria/i);
+
+    // B) Private room uses host's selected categories; guest's filter does NOT override host
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'create_room',
+      mode: 'duel_1v1',
+      selectedCategories: ['História', 'Ciência'],
+    });
+    const privLobby = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.phase === 'lobby',
+      cursor,
+      3000,
+      'private room lobby'
+    );
+    const privRoomId = privLobby.state.roomId;
+    const privCode = privLobby.state.code;
+    assert.equal(privLobby.state.categoryFilterMode, 'include');
+    assert.equal(privLobby.state.categoryMatchStrategy, 'host');
+    assert.deepEqual([...privLobby.state.allowedCategories].sort(), ['Ciência', 'História']);
+
+    // Guest joins with completely different selectedCategories -> host filter must remain active
+    cursor = c2.messages.length;
+    c2.send({
+      type: 'join_room',
+      code: privCode,
+      selectedCategories: ['Games', 'LOM de Salvador'],
+    });
+    const guestLobby = await c2.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === privRoomId && m.state.players.length === 2,
+      cursor,
+      3000,
+      'guest joined private room'
+    );
+    assert.deepEqual([...guestLobby.state.allowedCategories].sort(), ['Ciência', 'História']);
+
+    // Non-host attempting update_room_categories is rejected
+    cursor = c2.messages.length;
+    c2.send({
+      type: 'update_room_categories',
+      roomId: privRoomId,
+      selectedCategories: ['Games'],
+    });
+    const guestUpdateErr = await c2.waitForNext((m) => m.type === 'error', cursor, 3000, 'non-host update error');
+    assert.match(guestUpdateErr.message, /anfitrião/i);
+
+    // Host updates categories live in lobby (single category allowed!)
+    cursor = c2.messages.length;
+    c1.send({
+      type: 'update_room_categories',
+      roomId: privRoomId,
+      selectedCategories: ['Constituição Federal (CF/88)', 'Estatuto das GCM (Lei 13.022)'],
+    });
+    const updatedLobby = await c2.waitForNext(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.roomId === privRoomId &&
+        m.state.allowedCategories.includes('Constituição Federal (CF/88)'),
+      cursor,
+      3000,
+      'host live category update'
+    );
+    assert.deepEqual(
+      [...updatedLobby.state.allowedCategories].sort(),
+      ['Constituição Federal (CF/88)', 'Estatuto das GCM (Lei 13.022)']
+    );
+
+    // Start private match -> serves ONLY host's chosen categories and awards 100% score (banScoreFactor === 1)
+    cursor = c1.messages.length;
+    c1.send({ type: 'start_match', roomId: privRoomId });
+    const privPrep = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.roomId === privRoomId && m.state.phase === 'prep',
+      cursor,
+      3000,
+      'private match prep'
+    );
+    assert.equal(privPrep.state.me.banScoreFactor, 1);
+    const privRoom = appServer.roomManager.getRoom(privRoomId);
+    assert.equal(privRoom.questions.length, 5);
+    assert.ok(
+      privRoom.questions.every((q) =>
+        ['Constituição Federal (CF/88)', 'Estatuto das GCM (Lei 13.022)'].includes(q.category)
+      ),
+      'Private 1v1 must only serve questions from host-selected categories'
+    );
+
+    c1.send({ type: 'leave_room', roomId: privRoomId });
+    c2.send({ type: 'leave_room', roomId: privRoomId });
+
+    // C) Matchmaking queue intersection: [História, Ciência, Games] ∩ [Ciência, Games, Geografia] = [Ciência, Games]
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      selectedCategories: ['História', 'Ciência', 'Games'],
+    });
+    c2.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      selectedCategories: ['Ciência', 'Games', 'Geografia'],
+    });
+    const interPrep = await c1.waitForNext(
+      (m) => m.type === 'room_state' && m.state.mode === 'duel_1v1' && m.state.phase === 'prep' && m.state.roomId !== privRoomId,
+      cursor,
+      3000,
+      'queue intersection prep'
+    );
+    assert.equal(interPrep.state.categoryMatchStrategy, 'intersection');
+    assert.deepEqual([...interPrep.state.allowedCategories].sort(), ['Ciência', 'Games']);
+    assert.equal(interPrep.state.me.banScoreFactor, 1);
+    const interRoom = appServer.roomManager.getRoom(interPrep.state.roomId);
+    assert.ok(interRoom.questions.every((q) => ['Ciência', 'Games'].includes(q.category)));
+
+    c1.send({ type: 'leave_room', roomId: interPrep.state.roomId });
+    c2.send({ type: 'leave_room', roomId: interPrep.state.roomId });
+
+    // D) Matchmaking queue disjoint fallback (union): [História] ∪ [NR-23] = [História, NR-23]
+    cursor = c1.messages.length;
+    c1.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      selectedCategories: ['História'],
+    });
+    c2.send({
+      type: 'queue_join',
+      mode: 'duel_1v1',
+      selectedCategories: ['NR-23 (Proteção Contra Incêndios)'],
+    });
+    const unionPrep = await c1.waitForNext(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.mode === 'duel_1v1' &&
+        m.state.phase === 'prep' &&
+        m.state.roomId !== interPrep.state.roomId,
+      cursor,
+      3000,
+      'queue union fallback prep'
+    );
+    assert.equal(unionPrep.state.categoryMatchStrategy, 'union');
+    assert.deepEqual(
+      [...unionPrep.state.allowedCategories].sort(),
+      ['História', 'NR-23 (Proteção Contra Incêndios)']
+    );
+    const unionRoom = appServer.roomManager.getRoom(unionPrep.state.roomId);
+    assert.ok(
+      unionRoom.questions.every((q) => ['História', 'NR-23 (Proteção Contra Incêndios)'].includes(q.category))
+    );
+  } finally {
+    await c1.close();
+    await c2.close();
+    await appServer.stop();
+  }
+});
+
+// ============================================================================
+// 14. User Feedback Area & Owner-Only Admin Triage
+// ============================================================================
+test('User Feedback Area: validates input, enforces rate limit, persists guest/authed feedback, and restricts admin triage to owner', async () => {
+  const appServer = createAppServer({ dbPath: ':memory:', port: 0, timers: FAST_TIMERS });
+  const { url } = await appServer.start();
+
+  try {
+    // Prepare regular player & owner admin cookies
+    const userPlayer = appServer.repository.upsertGooglePlayer({
+      googleId: 'fb-user-sub',
+      email: 'jogador.feedback@example.com',
+      name: 'Jogador Feedback',
+      avatarUrl: null,
+    });
+    const userCookie = `ddr_session=${appServer.repository.createSession(userPlayer.id)}`;
+
+    const ownerPlayer = appServer.repository.upsertGooglePlayer({
+      googleId: 'fb-owner-sub',
+      email: 'felipelima85@gmail.com',
+      name: 'Felipe Owner',
+      avatarUrl: null,
+    });
+    const ownerCookie = `ddr_session=${appServer.repository.createSession(ownerPlayer.id)}`;
+
+    // 1. Validation rejections
+    const badRating = await fetch(`${url}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 6, category: 'suggestion', message: 'Mensagem longa válida para teste.' }),
+    });
+    assert.equal(badRating.status, 400);
+
+    const badCat = await fetch(`${url}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 4, category: 'invalid_type', message: 'Mensagem longa válida para teste.' }),
+    });
+    assert.equal(badCat.status, 400);
+
+    const shortMsg = await fetch(`${url}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 4, category: 'bug', message: 'curta' }),
+    });
+    assert.equal(shortMsg.status, 400);
+
+    // 2. Guest submission succeeds (playerName === 'Visitante')
+    const guestRes = await fetch(`${url}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: 5,
+        category: 'praise',
+        message: 'Jogo excelente para estudar legislação de concursos!',
+        contextMode: 'duel_1v1',
+        contextScreen: 'post_match',
+      }),
+    });
+    assert.equal(guestRes.status, 201);
+    const guestData = await guestRes.json();
+    assert.equal(guestData.ok, true);
+    assert.equal(guestData.feedback.status, 'new');
+
+    // 3. Authenticated player submission attaches username & email, and 6th submission triggers HTTP 429
+    let authedFeedbackId = null;
+    for (let i = 1; i <= 5; i += 1) {
+      const res = await fetch(`${url}/api/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+        body: JSON.stringify({
+          rating: i === 1 ? 3 : 4,
+          category: i === 1 ? 'bug' : 'suggestion',
+          message: `Feedback autenticado número ${i} com texto suficientemente detalhado.`,
+          contextMode: 'solo',
+          contextScreen: 'topbar',
+        }),
+      });
+      assert.equal(res.status, 201, `Submission #${i} should succeed`);
+      const body = await res.json();
+      if (i === 1) authedFeedbackId = body.feedback.id;
+    }
+
+    const rateLimited = await fetch(`${url}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({
+        rating: 5,
+        category: 'praise',
+        message: 'Sexto envio consecutivo que deve ser bloqueado pelo limite.',
+      }),
+    });
+    assert.equal(rateLimited.status, 429);
+
+    // 4. Non-admin & unauthenticated are blocked from /api/admin/feedback*
+    assert.equal((await fetch(`${url}/api/admin/feedback`)).status, 401);
+    assert.equal((await fetch(`${url}/api/admin/feedback`, { headers: { Cookie: userCookie } })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${url}/api/admin/feedback/${authedFeedbackId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+          body: JSON.stringify({ status: 'resolved' }),
+        })
+      ).status,
+      403
+    );
+
+    // 5. Owner can list, filter, inspect KPIs, update status, and delete
+    const listAll = await (
+      await fetch(`${url}/api/admin/feedback`, { headers: { Cookie: ownerCookie } })
+    ).json();
+    assert.equal(listAll.total, 6);
+    assert.equal(listAll.stats.total, 6);
+    assert.equal(listAll.stats.newCount, 6);
+    assert.ok(listAll.items.some((f) => f.playerName === 'Visitante' && f.contextScreen === 'post_match'));
+    assert.ok(
+      listAll.items.some(
+        (f) => f.playerName === 'Jogador Feedback' && f.playerEmail === 'jogador.feedback@example.com'
+      )
+    );
+
+    const overview = await (
+      await fetch(`${url}/api/admin/overview`, { headers: { Cookie: ownerCookie } })
+    ).json();
+    assert.equal(overview.feedbackStats.total, 6);
+    assert.equal(overview.feedbackStats.newCount, 6);
+
+    const bugFiltered = await (
+      await fetch(`${url}/api/admin/feedback?category=bug`, { headers: { Cookie: ownerCookie } })
+    ).json();
+    assert.equal(bugFiltered.total, 1);
+    assert.equal(bugFiltered.items[0].id, authedFeedbackId);
+
+    // Update status
+    const patchRes = await fetch(`${url}/api/admin/feedback/${authedFeedbackId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({ status: 'resolved' }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = await patchRes.json();
+    assert.equal(patched.status, 'resolved');
+
+    // Invalid status rejected
+    const badPatch = await fetch(`${url}/api/admin/feedback/${authedFeedbackId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({ status: 'bogus' }),
+    });
+    assert.equal(badPatch.status, 400);
+
+    // Delete feedback
+    const delRes = await fetch(`${url}/api/admin/feedback/${authedFeedbackId}`, {
+      method: 'DELETE',
+      headers: { Cookie: ownerCookie },
+    });
+    assert.equal(delRes.status, 200);
+
+    const afterDel = await (
+      await fetch(`${url}/api/admin/feedback`, { headers: { Cookie: ownerCookie } })
+    ).json();
+    assert.equal(afterDel.total, 5);
+    assert.equal(afterDel.stats.newCount, 5);
+  } finally {
+    await appServer.stop();
+  }
+});
+

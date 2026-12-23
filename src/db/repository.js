@@ -236,12 +236,21 @@ export function createRepository(dbPath) {
       .all();
   }
 
-  function getQuestionsForMatch({ category = null, excludedCategories = [], count = 5 } = {}) {
+  function getQuestionsForMatch({
+    category = null,
+    allowedCategories = null,
+    excludedCategories = [],
+    count = 5,
+  } = {}) {
     const targetCount = Math.max(1, Number(count) || 5);
     const normalizedCategory =
       category && !['all', 'todas', 'aleatorio', 'aleatório'].includes(String(category).trim().toLowerCase())
         ? String(category).trim()
         : null;
+
+    const cleanAllowed = Array.isArray(allowedCategories)
+      ? [...new Set(allowedCategories.map((c) => String(c || '').trim()).filter(Boolean))]
+      : [];
 
     const cleanExcluded = Array.isArray(excludedCategories)
       ? [...new Set(excludedCategories.map((c) => String(c || '').trim()).filter(Boolean))]
@@ -253,6 +262,14 @@ export function createRepository(dbPath) {
     if (normalizedCategory) {
       primaryRows = db.prepare('SELECT * FROM questions WHERE category = ?').all(normalizedCategory);
       fallbackRows = db.prepare('SELECT * FROM questions WHERE category != ?').all(normalizedCategory);
+    } else if (cleanAllowed.length > 0) {
+      const placeholders = cleanAllowed.map(() => '?').join(', ');
+      primaryRows = db
+        .prepare(`SELECT * FROM questions WHERE category IN (${placeholders})`)
+        .all(...cleanAllowed);
+      fallbackRows = db
+        .prepare(`SELECT * FROM questions WHERE category NOT IN (${placeholders})`)
+        .all(...cleanAllowed);
     } else if (cleanExcluded.length > 0) {
       const placeholders = cleanExcluded.map(() => '?').join(', ');
       primaryRows = db
@@ -597,8 +614,11 @@ export function createRepository(dbPath) {
       )
       .all();
 
+    const feedbackStats = getFeedbackStats();
+
     return {
       ...totals,
+      feedbackStats,
       questionsByCategory,
       questionsByDifficulty,
       recentMatches,
@@ -904,6 +924,174 @@ export function createRepository(dbPath) {
     };
   }
 
+  function mapFeedbackRow(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      playerId: row.player_id ?? null,
+      playerName: row.player_name,
+      playerEmail: row.player_email ?? null,
+      rating: row.rating,
+      category: row.category,
+      message: row.message,
+      contextMode: row.context_mode ?? null,
+      contextScreen: row.context_screen ?? null,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function createFeedback({
+    playerId = null,
+    playerName = 'Visitante',
+    playerEmail = null,
+    rating,
+    category,
+    message,
+    contextMode = null,
+    contextScreen = 'topbar',
+  }) {
+    const info = db
+      .prepare(
+        `
+        INSERT INTO feedbacks (
+          player_id,
+          player_name,
+          player_email,
+          rating,
+          category,
+          message,
+          context_mode,
+          context_screen,
+          status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')
+      `
+      )
+      .run(
+        playerId ?? null,
+        String(playerName || 'Visitante').trim().slice(0, 40) || 'Visitante',
+        playerEmail ? String(playerEmail).trim().slice(0, 120) : null,
+        Number(rating),
+        String(category).trim(),
+        String(message).trim(),
+        contextMode ? String(contextMode).trim() : null,
+        contextScreen ? String(contextScreen).trim() : null
+      );
+
+    const row = db.prepare('SELECT * FROM feedbacks WHERE id = ?').get(Number(info.lastInsertRowid));
+    return mapFeedbackRow(row);
+  }
+
+  function getFeedbackStats() {
+    const row = db
+      .prepare(
+        `
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS newCount,
+          SUM(CASE WHEN status = 'in_review' THEN 1 ELSE 0 END) AS inReviewCount,
+          SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolvedCount,
+          SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END) AS archivedCount,
+          ROUND(AVG(rating), 2) AS avgRating
+        FROM feedbacks
+      `
+      )
+      .get();
+
+    return {
+      total: Number(row?.total || 0),
+      newCount: Number(row?.newCount || 0),
+      inReviewCount: Number(row?.inReviewCount || 0),
+      resolvedCount: Number(row?.resolvedCount || 0),
+      archivedCount: Number(row?.archivedCount || 0),
+      avgRating: row?.avgRating != null ? Number(row.avgRating) : null,
+    };
+  }
+
+  function listFeedbacksAdmin({ q = '', status = '', category = '', page = 1, limit = 20 } = {}) {
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const safePage = Math.max(1, Number(page) || 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const where = [];
+    const params = [];
+
+    const search = String(q || '').trim();
+    if (search) {
+      where.push('(message LIKE ? OR player_name LIKE ? OR COALESCE(player_email, \'\') LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+
+    const cleanStatus = String(status || '').trim();
+    if (cleanStatus) {
+      where.push('status = ?');
+      params.push(cleanStatus);
+    }
+
+    const cleanCategory = String(category || '').trim();
+    if (cleanCategory) {
+      where.push('category = ?');
+      params.push(cleanCategory);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const { total } = db
+      .prepare(`SELECT COUNT(*) AS total FROM feedbacks ${whereSql}`)
+      .get(...params);
+
+    const rows = db
+      .prepare(
+        `
+        SELECT *
+        FROM feedbacks
+        ${whereSql}
+        ORDER BY
+          CASE status WHEN 'new' THEN 0 WHEN 'in_review' THEN 1 WHEN 'resolved' THEN 2 ELSE 3 END ASC,
+          created_at DESC,
+          id DESC
+        LIMIT ? OFFSET ?
+      `
+      )
+      .all(...params, safeLimit, offset);
+
+    return {
+      items: rows.map(mapFeedbackRow),
+      total: Number(total || 0),
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(Number(total || 0) / safeLimit)),
+      stats: getFeedbackStats(),
+    };
+  }
+
+  function updateFeedbackStatus(id, status) {
+    const fId = Number(id);
+    const existing = db.prepare('SELECT id FROM feedbacks WHERE id = ?').get(fId);
+    if (!existing) return null;
+
+    db.prepare(
+      `
+      UPDATE feedbacks
+      SET status = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `
+    ).run(String(status).trim(), fId);
+
+    const row = db.prepare('SELECT * FROM feedbacks WHERE id = ?').get(fId);
+    return mapFeedbackRow(row);
+  }
+
+  function deleteFeedback(id) {
+    const fId = Number(id);
+    const existing = db.prepare('SELECT id FROM feedbacks WHERE id = ?').get(fId);
+    if (!existing) return false;
+    db.prepare('DELETE FROM feedbacks WHERE id = ?').run(fId);
+    return true;
+  }
+
   function close() {
     db.close();
   }
@@ -934,6 +1122,11 @@ export function createRepository(dbPath) {
     resetPlayerStats,
     deletePlayerAdmin,
     listMatchesAdmin,
+    createFeedback,
+    getFeedbackStats,
+    listFeedbacksAdmin,
+    updateFeedbackStatus,
+    deleteFeedback,
     close,
   };
 }

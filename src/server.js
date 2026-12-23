@@ -20,6 +20,7 @@ const ROOM_ACTION_TYPES = new Set([
   'submit_answer',
   'decisive_choice',
   'stop_solo',
+  'update_room_categories',
   'leave_room',
 ]);
 
@@ -160,6 +161,88 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
     }
   });
 
+  // Public/authenticated user feedback submission with strict validation & sliding-window rate limit
+  const VALID_FEEDBACK_CATEGORIES = new Set(['suggestion', 'bug', 'question_issue', 'praise']);
+  const VALID_FEEDBACK_MODES = new Set(['duel_1v1', 'elimination', 'themed', 'solo']);
+  const VALID_FEEDBACK_SCREENS = new Set(['topbar', 'post_match']);
+  const FEEDBACK_RATE_WINDOW_MS = 10 * 60 * 1000;
+  const FEEDBACK_RATE_MAX = 5;
+  const feedbackRateMap = new Map();
+
+  app.post('/api/feedback', (req, res, next) => {
+    try {
+      const player = getPlayerFromRequest(req, repository);
+      const rateKey = player ? `player:${player.id}` : `ip:${req.ip || 'unknown'}`;
+      const now = Date.now();
+      const recent = (feedbackRateMap.get(rateKey) || []).filter(
+        (ts) => now - ts < FEEDBACK_RATE_WINDOW_MS
+      );
+      if (recent.length >= FEEDBACK_RATE_MAX) {
+        return res.status(429).json({
+          error: 'Você enviou vários feedbacks recentemente. Aguarde alguns minutos antes de enviar outro.',
+        });
+      }
+
+      const rating = Number(req.body?.rating);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        return res.status(400).json({ error: 'Selecione uma avaliação de 1 a 5 estrelas.' });
+      }
+
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+      if (!VALID_FEEDBACK_CATEGORIES.has(category)) {
+        return res.status(400).json({ error: 'Tipo de feedback inválido.' });
+      }
+
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      if (message.length < 10 || message.length > 1000) {
+        return res
+          .status(400)
+          .json({ error: 'A mensagem deve ter entre 10 e 1.000 caracteres.' });
+      }
+
+      const rawMode = typeof req.body?.contextMode === 'string' ? req.body.contextMode.trim() : '';
+      const contextMode = VALID_FEEDBACK_MODES.has(rawMode) ? rawMode : null;
+
+      const rawScreen =
+        typeof req.body?.contextScreen === 'string' ? req.body.contextScreen.trim() : '';
+      const contextScreen = VALID_FEEDBACK_SCREENS.has(rawScreen) ? rawScreen : 'topbar';
+
+      const created = repository.createFeedback({
+        playerId: player ? player.id : null,
+        playerName: player ? player.username : 'Visitante',
+        playerEmail: player ? player.email || null : null,
+        rating,
+        category,
+        message,
+        contextMode,
+        contextScreen,
+      });
+
+      recent.push(now);
+      feedbackRateMap.set(rateKey, recent);
+      if (feedbackRateMap.size > 500) {
+        for (const [key, list] of feedbackRateMap.entries()) {
+          if (list.every((ts) => now - ts >= FEEDBACK_RATE_WINDOW_MS)) {
+            feedbackRateMap.delete(key);
+          }
+        }
+      }
+
+      return res.status(201).json({
+        ok: true,
+        feedback: {
+          id: created.id,
+          rating: created.rating,
+          category: created.category,
+          status: created.status,
+          createdAt: created.createdAt,
+        },
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   // Express error handler
   app.use((err, _req, res, _next) => {
     const status = err?.status || 500;
@@ -233,6 +316,7 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
               mode: msg.mode,
               theme: msg.theme,
               excludedCategories: msg.excludedCategories,
+              selectedCategories: msg.selectedCategories,
             });
             break;
 
@@ -246,12 +330,14 @@ export function createAppServer({ dbPath, port = 8080, timers, allowTestAuth = f
               theme: msg.theme,
               totalRounds: msg.totalRounds,
               excludedCategories: msg.excludedCategories,
+              selectedCategories: msg.selectedCategories,
             });
             break;
 
           case 'join_room':
             result = roomManager.joinRoomByCode(authedPlayer, msg.code, {
               excludedCategories: msg.excludedCategories,
+              selectedCategories: msg.selectedCategories,
             });
             break;
 
