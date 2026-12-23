@@ -206,7 +206,7 @@ export class MatchRoom {
     if (bannedCount <= 0) return 1;
     const totalCategories = Math.max(
       1,
-      (this.repository?.getCategories?.() || []).length || 9
+      (this.repository?.getCategories?.() || []).length || 16
     );
     return Math.max(0.1, (totalCategories - bannedCount) / totalCategories);
   }

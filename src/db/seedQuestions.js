@@ -10,6 +10,13 @@ import { CF88_PART1_SEED_QUESTIONS } from './seedQuestionsCf88Part1.js';
 import { CF88_PART2_SEED_QUESTIONS } from './seedQuestionsCf88Part2.js';
 import { ETICA_PART1_SEED_QUESTIONS } from './seedQuestionsEticaPart1.js';
 import { ETICA_PART2_SEED_QUESTIONS } from './seedQuestionsEticaPart2.js';
+import { LOM_SALVADOR_SEED_QUESTIONS } from './seedQuestionsLomSalvador.js';
+import { DESARMAMENTO_SEED_QUESTIONS } from './seedQuestionsDesarmamento.js';
+import { MARIA_PENHA_SEED_QUESTIONS } from './seedQuestionsMariaPenha.js';
+import { DROGAS_SEED_QUESTIONS } from './seedQuestionsDrogas.js';
+import { ABUSO_SEED_QUESTIONS } from './seedQuestionsAbuso.js';
+import { CRIME_ORG_SEED_QUESTIONS } from './seedQuestionsCrimeOrg.js';
+import { NR23_SEED_QUESTIONS } from './seedQuestionsNr23.js';
 
 export const CATEGORIES = [
   'Conhecimentos Gerais',
@@ -21,6 +28,13 @@ export const CATEGORIES = [
   'Estatuto das GCM (Lei 13.022)',
   'Constituição Federal (CF/88)',
   'Código de Ética (Dec. 1.171)',
+  'LOM de Salvador',
+  'Estatuto do Desarmamento (Lei 10.826)',
+  'Lei Maria da Penha (Lei 11.340)',
+  'Lei de Drogas (Lei 11.343)',
+  'Abuso de Autoridade (Lei 13.869)',
+  'Combate ao Crime Organizado (Lei 15.358)',
+  'NR-23 (Proteção Contra Incêndios)',
 ];
 
 const BASE_SEED_QUESTIONS = [
@@ -879,6 +893,13 @@ export const SEED_QUESTIONS = balanceSeedOptions([
   ...CF88_PART2_SEED_QUESTIONS,
   ...ETICA_PART1_SEED_QUESTIONS,
   ...ETICA_PART2_SEED_QUESTIONS,
+  ...LOM_SALVADOR_SEED_QUESTIONS,
+  ...DESARMAMENTO_SEED_QUESTIONS,
+  ...MARIA_PENHA_SEED_QUESTIONS,
+  ...DROGAS_SEED_QUESTIONS,
+  ...ABUSO_SEED_QUESTIONS,
+  ...CRIME_ORG_SEED_QUESTIONS,
+  ...NR23_SEED_QUESTIONS,
 ]);
 
 export function seedQuestions(db) {

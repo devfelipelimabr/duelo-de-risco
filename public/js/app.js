@@ -474,7 +474,7 @@ function renderBanChips() {
     els.btnClearBans.classList.toggle('hidden', state.bannedCategories.length === 0);
   }
   if (els.banPenaltyHint) {
-    const totalCats = Math.max(1, categoryNames.length || 9);
+    const totalCats = Math.max(1, categoryNames.length || 16);
     const bannedCount = state.bannedCategories.length;
     if (bannedCount > 0) {
       const pctLoss = Math.round((bannedCount / totalCats) * 100);
